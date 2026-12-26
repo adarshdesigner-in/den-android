@@ -10,6 +10,7 @@ interface DenTerminal {
     fun writeInput(data: ByteArray)
     fun pasteText(text: String)
     fun dispatchCharacter(modifierMask: Int, codePoint: Int)
+    fun resize(dimensions: TerminalDimensions)
     fun close()
 }
 
@@ -37,6 +38,10 @@ private class TermlibTerminal(
         emulator.dispatchCharacter(modifierMask, codePoint)
     }
 
+    override fun resize(dimensions: TerminalDimensions) {
+        emulator.resize(dimensions.rows, dimensions.columns)
+    }
+
     override fun close() {
         emulator.close()
     }
@@ -62,6 +67,7 @@ class TermlibTerminalFactory : DenTerminalFactory {
 private class RegistryEntry(
     val leg: AttachLeg,
     val terminal: DenTerminal,
+    val preview: DenTerminal,
 )
 
 class DenTerminalRegistry(
@@ -72,6 +78,7 @@ class DenTerminalRegistry(
     private val onClipboardCopy: (String, String) -> Unit = { _, _ -> },
 ) {
     private val entries = mutableMapOf<String, RegistryEntry>()
+    private val dimensions = mutableMapOf<String, TerminalDimensions>()
 
     @Synchronized
     fun sync(legs: List<AttachLeg>) {
@@ -83,6 +90,7 @@ class DenTerminalRegistry(
             if (desired[current.key] !== entry.leg) {
                 iterator.remove()
                 entry.terminal.close()
+                entry.preview.close()
             }
         }
         for ((session, leg) in desired) {
@@ -95,11 +103,19 @@ class DenTerminalRegistry(
                 onResize = { dimensions -> onResize(session, dimensions) },
                 onClipboardCopy = { text -> onClipboardCopy(session, text) },
             )
-            entries[session] = RegistryEntry(leg, terminal)
+            val preview = factory.create(
+                session = session,
+                onKeyboardInput = { },
+                onResize = { },
+                onClipboardCopy = { },
+            )
+            entries[session] = RegistryEntry(leg, terminal, preview)
             val theme = terminalTheme()
             if (theme != TerminalTheme.DEFAULT) {
                 terminal.emulator?.let(theme::applyTo)
+                preview.emulator?.let(theme::applyTo)
             }
+            dimensions[session]?.let { preview.resize(it) }
         }
     }
 
@@ -107,13 +123,15 @@ class DenTerminalRegistry(
     fun applyTheme(theme: TerminalTheme) {
         entries.values.forEach { entry ->
             entry.terminal.emulator?.let(theme::applyTo)
+            entry.preview.emulator?.let(theme::applyTo)
         }
     }
 
     @Synchronized
     fun append(session: String, data: ByteArray): Boolean {
-        val terminal = entries[session]?.terminal ?: return false
-        terminal.writeInput(data)
+        val entry = entries[session] ?: return false
+        entry.terminal.writeInput(data)
+        entry.preview.writeInput(data)
         return true
     }
 
@@ -135,14 +153,31 @@ class DenTerminalRegistry(
     fun terminal(session: String): TerminalEmulator? = entries[session]?.terminal?.emulator
 
     @Synchronized
+    fun previewTerminal(session: String): TerminalEmulator? = entries[session]?.preview?.emulator
+
+    @Synchronized
+    fun resizePreview(session: String, newDimensions: TerminalDimensions) {
+        dimensions[session] = newDimensions
+        entries[session]?.preview?.resize(newDimensions)
+    }
+
+    @Synchronized
+    fun dimensions(session: String): TerminalDimensions? = dimensions[session]
+
+    @Synchronized
     fun remove(session: String) {
-        entries.remove(session)?.terminal?.close()
+        dimensions.remove(session)
+        entries.remove(session)?.let { entry ->
+            entry.terminal.close()
+            entry.preview.close()
+        }
     }
 
     @Synchronized
     fun clear() {
-        val terminals = entries.values.map { it.terminal }
+        val terminals = entries.values.flatMap { listOf(it.terminal, it.preview) }
         entries.clear()
+        dimensions.clear()
         terminals.forEach { it.close() }
     }
 

@@ -207,6 +207,7 @@ private class NavTerminalFactory : DenTerminalFactory {
     val resizes = Collections.synchronizedMap(mutableMapOf<String, (TerminalDimensions) -> Unit>())
     val pastes = Collections.synchronizedList(mutableListOf<Pair<String, String>>())
     val characterDispatches = Collections.synchronizedList(mutableListOf<Pair<String, Pair<Int, Int>>>())
+    private val creationCounts = mutableMapOf<String, Int>()
 
     override fun create(
         session: String,
@@ -214,20 +215,26 @@ private class NavTerminalFactory : DenTerminalFactory {
         onResize: (TerminalDimensions) -> Unit,
         onClipboardCopy: (String) -> Unit,
     ): DenTerminal {
-        keyboardInputs[session] = onKeyboardInput
-        clipboardCopies[session] = onClipboardCopy
-        resizes[session] = onResize
+        val count = (creationCounts[session] ?: 0) + 1
+        creationCounts[session] = count
+        val isPreview = count % 2 == 0
+        if (!isPreview) {
+            keyboardInputs[session] = onKeyboardInput
+            clipboardCopies[session] = onClipboardCopy
+            resizes[session] = onResize
+        }
         return object : DenTerminal {
             override val emulator = null
             override fun writeInput(data: ByteArray) {
-                writes += session to data.copyOf()
+                if (!isPreview) writes += session to data.copyOf()
             }
             override fun pasteText(text: String) {
-                pastes += session to text
+                if (!isPreview) pastes += session to text
             }
             override fun dispatchCharacter(modifierMask: Int, codePoint: Int) {
-                characterDispatches += session to (modifierMask to codePoint)
+                if (!isPreview) characterDispatches += session to (modifierMask to codePoint)
             }
+            override fun resize(dimensions: TerminalDimensions) = Unit
             override fun close() = Unit
         }
     }

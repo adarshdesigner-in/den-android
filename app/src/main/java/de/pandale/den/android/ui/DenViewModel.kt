@@ -1072,6 +1072,10 @@ class DenViewModel internal constructor(
         return session?.let(terminals::terminal)
     }
 
+    fun previewTerminalFor(session: String?): TerminalEmulator? {
+        return session?.let(terminals::previewTerminal)
+    }
+
     fun pasteTerminalInput(session: String?, text: String) {
         if (session == null || text.isEmpty()) {
             return
@@ -2067,13 +2071,22 @@ class DenViewModel internal constructor(
                         )
                     }
                 }
-                is TerminalEvent.Resize -> current.resize(
-                    event.sessionName,
-                    event.dimensions.columns,
-                    event.dimensions.rows,
-                    event.dimensions.widthPixels,
-                    event.dimensions.heightPixels,
-                )
+                is TerminalEvent.Resize -> {
+                    terminals.resizePreview(event.sessionName, event.dimensions)
+                    mutableState.update { state ->
+                        state.copy(
+                            terminalDims = state.terminalDims +
+                                (event.sessionName to event.dimensions),
+                        )
+                    }
+                    current.resize(
+                        event.sessionName,
+                        event.dimensions.columns,
+                        event.dimensions.rows,
+                        event.dimensions.widthPixels,
+                        event.dimensions.heightPixels,
+                    )
+                }
             }
         } catch (error: CancellationException) {
             throw error
