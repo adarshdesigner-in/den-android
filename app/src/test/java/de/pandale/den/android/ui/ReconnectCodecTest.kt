@@ -1,6 +1,7 @@
 package de.pandale.den.android.ui
 
 import de.pandale.den.android.ssh.DenSshConfig
+import de.pandale.den.android.ssh.KeyguardKeyEntry
 import de.pandale.den.android.ssh.OpenSshPublicKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,6 +54,38 @@ class ReconnectCodecTest {
         assertEquals("", decoded.config.privateKeyData)
         assertNull(decoded.config.hostKey)
         assertNull(decoded.config.passphrase)
+    }
+
+    @Test
+    fun keyguardRequestRoundTrips() {
+        val entry = KeyguardKeyEntry(
+            keyId = "6034023326628698905",
+            description = "ssh-ed25519 via OpenKeychain",
+            publicKeyType = "ssh-ed25519",
+            publicKeyBlob = OpenSshPublicKey.parse(KEY_LINE).encoded,
+            providerPackage = "org.sufficientlysecure.keychain",
+            providerLabel = "OpenKeychain",
+        )
+        val config = DenSshConfig(
+            host = "10.20.30.0",
+            username = "panda",
+            hostKey = OpenSshPublicKey.parse(KEY_LINE),
+            keyguardEntry = entry,
+        )
+        val request = ReconnectRequest("ws-one", "ws-one", config)
+
+        val decoded = ReconnectCodec.decode(ReconnectCodec.encode(request))
+
+        requireNotNull(decoded)
+        assertNull(decoded.config.password)
+        assertEquals("", decoded.config.privateKeyData)
+        val restored = requireNotNull(decoded.config.keyguardEntry)
+        assertEquals(entry.keyId, restored.keyId)
+        assertEquals(entry.description, restored.description)
+        assertEquals(entry.publicKeyType, restored.publicKeyType)
+        assertTrue(entry.publicKeyBlob.contentEquals(restored.publicKeyBlob))
+        assertEquals(entry.providerPackage, restored.providerPackage)
+        assertEquals(entry.providerLabel, restored.providerLabel)
     }
 
     @Test

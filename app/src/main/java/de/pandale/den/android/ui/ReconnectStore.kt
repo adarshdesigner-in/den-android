@@ -5,7 +5,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import de.pandale.den.android.ssh.DenSshConfig
+import de.pandale.den.android.ssh.KeyguardKeyEntry
 import de.pandale.den.android.ssh.OpenSshPublicKey
+import org.connectbot.sshlib.PublicKey
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -65,6 +67,15 @@ object ReconnectCodec {
         put("passphrase", request.config.passphrase.orEmpty())
         put("password", request.config.password.orEmpty())
         put("hostKey", request.config.hostKey?.let(OpenSshPublicKey::format).orEmpty())
+        val keyguard = request.config.keyguardEntry
+        put("keyguardKeyId", keyguard?.keyId.orEmpty())
+        put("keyguardDescription", keyguard?.description.orEmpty())
+        put(
+            "keyguardPublicKey",
+            keyguard?.let { OpenSshPublicKey.format(PublicKey(it.publicKeyType, it.publicKeyBlob)) }.orEmpty(),
+        )
+        put("keyguardProviderPackage", keyguard?.providerPackage.orEmpty())
+        put("keyguardProviderLabel", keyguard?.providerLabel.orEmpty())
     }.toString()
 
     fun decode(text: String): ReconnectRequest? {
@@ -89,6 +100,22 @@ object ReconnectCodec {
             val password = (row["password"] as? JsonPrimitive)?.content.orEmpty().ifEmpty { null }
             val hostKeyText = (row["hostKey"] as? JsonPrimitive)?.content.orEmpty()
             val hostKey = if (hostKeyText.isEmpty()) null else OpenSshPublicKey.parse(hostKeyText)
+            val keyguardKeyId = (row["keyguardKeyId"] as? JsonPrimitive)?.content.orEmpty()
+            val keyguardEntry = if (keyguardKeyId.isEmpty()) {
+                null
+            } else {
+                val publicKeyText = (row["keyguardPublicKey"] as? JsonPrimitive)?.content.orEmpty()
+                if (publicKeyText.isEmpty()) return null
+                val parsed = OpenSshPublicKey.parse(publicKeyText)
+                KeyguardKeyEntry(
+                    keyId = keyguardKeyId,
+                    description = (row["keyguardDescription"] as? JsonPrimitive)?.content.orEmpty(),
+                    publicKeyType = parsed.type,
+                    publicKeyBlob = parsed.encoded,
+                    providerPackage = (row["keyguardProviderPackage"] as? JsonPrimitive)?.content.orEmpty(),
+                    providerLabel = (row["keyguardProviderLabel"] as? JsonPrimitive)?.content.orEmpty(),
+                )
+            }
             val config = DenSshConfig(
                 host = host,
                 username = username,
@@ -97,6 +124,7 @@ object ReconnectCodec {
                 port = port,
                 passphrase = passphrase,
                 password = password,
+                keyguardEntry = keyguardEntry,
             )
             ReconnectRequest(workspace, selectedTab, config, restoreOnLaunch)
         } catch (error: Exception) {
