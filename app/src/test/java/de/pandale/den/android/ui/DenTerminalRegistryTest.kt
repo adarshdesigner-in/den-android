@@ -37,6 +37,7 @@ private class FakeTerminal : DenTerminal {
     val inputs = mutableListOf<ByteArray>()
     val pastes = mutableListOf<String>()
     val characterDispatches = mutableListOf<Pair<Int, Int>>()
+    val resizes = mutableListOf<TerminalDimensions>()
     var closeCount = 0
         private set
 
@@ -50,6 +51,10 @@ private class FakeTerminal : DenTerminal {
 
     override fun dispatchCharacter(modifierMask: Int, codePoint: Int) {
         characterDispatches += modifierMask to codePoint
+    }
+
+    override fun resize(dimensions: TerminalDimensions) {
+        resizes += dimensions
     }
 
     override fun close() {
@@ -67,6 +72,12 @@ private class FakeCreation(
 
 private class FakeFactory : DenTerminalFactory {
     val creations = mutableListOf<FakeCreation>()
+
+    val mainCreations: List<FakeCreation>
+        get() = creations.filterIndexed { index, _ -> index % 2 == 0 }
+
+    val previewCreations: List<FakeCreation>
+        get() = creations.filterIndexed { index, _ -> index % 2 == 1 }
 
     override fun create(
         session: String,
@@ -103,13 +114,14 @@ class DenTerminalRegistryTest {
         registry.sync(listOf(one, two))
 
         assertEquals(2, registry.sessionCount())
-        assertEquals(listOf("one", "two"), factory.creations.map { it.session })
-        val oneTerminal = factory.creations[0].terminal
-        val twoTerminal = factory.creations[1].terminal
+        assertEquals(listOf("one", "two"), factory.mainCreations.map { it.session })
+        assertEquals(listOf("one", "two"), factory.previewCreations.map { it.session })
+        val oneTerminal = factory.mainCreations[0].terminal
+        val twoTerminal = factory.mainCreations[1].terminal
 
         registry.sync(listOf(one, two))
 
-        assertEquals(2, factory.creations.size)
+        assertEquals(4, factory.creations.size)
         assertEquals(2, registry.sessionCount())
         assertEquals(0, oneTerminal.closeCount)
         assertEquals(0, twoTerminal.closeCount)
@@ -121,6 +133,8 @@ class DenTerminalRegistryTest {
 
         assertArrayEquals(oneInput, oneTerminal.inputs.single())
         assertArrayEquals(twoInput, twoTerminal.inputs.single())
+        assertArrayEquals(oneInput, factory.previewCreations[0].terminal.inputs.single())
+        assertArrayEquals(twoInput, factory.previewCreations[1].terminal.inputs.single())
         assertNull(registry.terminal("one"))
         assertNull(registry.terminal("missing"))
     }
@@ -143,12 +157,12 @@ class DenTerminalRegistryTest {
         val oneDimensions = TerminalDimensions(24, 80, 640, 384)
         val twoDimensions = TerminalDimensions(40, 100, 800, 640)
 
-        factory.creations[0].onKeyboardInput(oneInput)
-        factory.creations[1].onKeyboardInput(twoInput)
-        factory.creations[1].onResize(twoDimensions)
-        factory.creations[0].onResize(oneDimensions)
-        factory.creations[0].onClipboardCopy("first")
-        factory.creations[1].onClipboardCopy("second")
+        factory.mainCreations[0].onKeyboardInput(oneInput)
+        factory.mainCreations[1].onKeyboardInput(twoInput)
+        factory.mainCreations[1].onResize(twoDimensions)
+        factory.mainCreations[0].onResize(oneDimensions)
+        factory.mainCreations[0].onClipboardCopy("first")
+        factory.mainCreations[1].onClipboardCopy("second")
 
         assertEquals(listOf("one", "two"), keyboardInputs.map { it.first })
         assertSame(oneInput, keyboardInputs[0].second)
@@ -167,7 +181,7 @@ class DenTerminalRegistryTest {
         val registry = newRegistry(factory)
         assertFalse(registry.paste("missing", "ignored"))
         registry.sync(listOf(FakeLeg("one")))
-        val terminal = factory.creations.single().terminal
+        val terminal = factory.mainCreations.single().terminal
 
         assertTrue(registry.paste("one", "hello"))
         assertFalse(registry.paste("missing", "ignored"))
@@ -184,14 +198,16 @@ class DenTerminalRegistryTest {
         assertEquals(original, replacement)
         assertNotSame(original, replacement)
         registry.sync(listOf(original))
-        val oldTerminal = factory.creations.single().terminal
+        val oldTerminal = factory.mainCreations.single().terminal
+        val oldPreview = factory.previewCreations.single().terminal
 
         registry.sync(listOf(replacement))
 
         assertEquals(1, oldTerminal.closeCount)
-        assertEquals(2, factory.creations.size)
-        assertEquals(listOf("one", "one"), factory.creations.map { it.session })
-        val newTerminal = factory.creations[1].terminal
+        assertEquals(1, oldPreview.closeCount)
+        assertEquals(4, factory.creations.size)
+        assertEquals(listOf("one", "one"), factory.mainCreations.map { it.session })
+        val newTerminal = factory.mainCreations[1].terminal
         assertNotSame(oldTerminal, newTerminal)
         assertEquals(0, newTerminal.closeCount)
         assertEquals(1, registry.sessionCount())
@@ -209,13 +225,15 @@ class DenTerminalRegistryTest {
         val one = FakeLeg("one")
         val two = FakeLeg("two")
         registry.sync(listOf(one, two))
-        val oneTerminal = factory.creations[0].terminal
-        val twoTerminal = factory.creations[1].terminal
+        val oneTerminal = factory.mainCreations[0].terminal
+        val twoTerminal = factory.mainCreations[1].terminal
+        val twoPreview = factory.previewCreations[1].terminal
 
         registry.sync(listOf(one))
 
         assertEquals(0, oneTerminal.closeCount)
         assertEquals(1, twoTerminal.closeCount)
+        assertEquals(1, twoPreview.closeCount)
         assertEquals(1, registry.sessionCount())
         assertFalse(registry.append("two", byteArrayOf(2)))
 
@@ -224,7 +242,7 @@ class DenTerminalRegistryTest {
         assertEquals(1, oneTerminal.closeCount)
         assertEquals(1, twoTerminal.closeCount)
         assertEquals(0, registry.sessionCount())
-        assertEquals(2, factory.creations.size)
+        assertEquals(4, factory.creations.size)
     }
 
     @Test
@@ -232,8 +250,8 @@ class DenTerminalRegistryTest {
         val factory = FakeFactory()
         val registry = newRegistry(factory)
         registry.sync(listOf(FakeLeg("one"), FakeLeg("two")))
-        val oneTerminal = factory.creations[0].terminal
-        val twoTerminal = factory.creations[1].terminal
+        val oneTerminal = factory.mainCreations[0].terminal
+        val twoTerminal = factory.mainCreations[1].terminal
 
         registry.clear()
 
@@ -256,11 +274,34 @@ class DenTerminalRegistryTest {
         val factory = FakeFactory()
         val registry = newRegistry(factory)
         registry.sync(listOf(FakeLeg("one")))
-        val terminal = factory.creations.single().terminal
+        val terminal = factory.mainCreations.single().terminal
 
         assertFalse(registry.append("missing", byteArrayOf(1)))
 
         assertEquals(0, terminal.inputs.size)
         assertEquals(1, registry.sessionCount())
+    }
+
+    @Test
+    fun previewMirrorsOutputAndResize() {
+        val factory = FakeFactory()
+        val registry = newRegistry(factory)
+        registry.sync(listOf(FakeLeg("one")))
+        val main = factory.mainCreations.single().terminal
+        val preview = factory.previewCreations.single().terminal
+
+        val input = byteArrayOf(1, 2, 3)
+        assertTrue(registry.append("one", input))
+        assertArrayEquals(input, main.inputs.single())
+        assertArrayEquals(input, preview.inputs.single())
+
+        val dims = TerminalDimensions(24, 80, 640, 384)
+        registry.resizePreview("one", dims)
+
+        assertEquals(dims, registry.dimensions("one"))
+        assertEquals(listOf(dims), preview.resizes)
+        assertEquals(0, main.resizes.size)
+        assertNull(registry.previewTerminal("one"))
+        assertNull(registry.dimensions("missing"))
     }
 }

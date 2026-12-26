@@ -1,6 +1,7 @@
 package de.pandale.den.android.ui
 
 import de.pandale.den.android.ssh.SshKeyProvider
+import org.connectbot.terminal.TerminalDimensions
 
 enum class DenPage {
     CONNECT,
@@ -51,6 +52,7 @@ data class DenUiState(
     val tabs: List<TabRowState> = emptyList(),
     val selectedTab: String? = null,
     val tabPreviews: Map<String, String> = emptyMap(),
+    val terminalDims: Map<String, TerminalDimensions> = emptyMap(),
     val statusText: String? = null,
     val notifyText: String? = null,
     val errorText: String? = null,

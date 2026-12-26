@@ -85,6 +85,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -1156,21 +1157,44 @@ private fun TabOverviewPage(state: DenUiState, viewModel: DenViewModel, modifier
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(72.dp)
+                                .height(96.dp)
                                 .background(
                                     terminalTheme.backgroundColor,
-                                    RoundedCornerShape(4.dp),
+                                    RoundedCornerShape(8.dp),
                                 )
-                                .padding(4.dp),
+                                .clip(RoundedCornerShape(8.dp)),
                         ) {
-                            Text(
-                                text = state.tabPreviews[tab.session].orEmpty(),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 7.sp,
-                                lineHeight = 9.sp,
-                                color = terminalTheme.foregroundColor,
-                                maxLines = 7,
-                                overflow = TextOverflow.Ellipsis,
+                            val preview = viewModel.previewTerminalFor(tab.session)
+                            val dims = state.terminalDims[tab.session]
+                            if (preview != null) {
+                                Terminal(
+                                    terminalEmulator = preview,
+                                    modifier = Modifier.fillMaxSize(),
+                                    typeface = state.terminalFont.typeface(LocalContext.current),
+                                    forcedSize = dims?.let { Pair(it.rows, it.columns) },
+                                    keyboardEnabled = false,
+                                    showSoftKeyboard = false,
+                                    backgroundColor = terminalTheme.backgroundColor,
+                                    foregroundColor = terminalTheme.foregroundColor,
+                                )
+                            } else {
+                                Text(
+                                    text = state.tabPreviews[tab.session].orEmpty(),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 7.sp,
+                                    lineHeight = 9.sp,
+                                    color = terminalTheme.foregroundColor,
+                                    maxLines = 7,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(4.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clickable(enabled = !state.busy) {
+                                        viewModel.selectTab(tab.session)
+                                    },
                             )
                         }
                         Text(
