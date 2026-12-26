@@ -1,6 +1,12 @@
 package de.pandale.den.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -8,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +40,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
@@ -45,6 +53,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -72,6 +81,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -162,18 +172,37 @@ fun DenScreen(viewModel: DenViewModel, onConnect: () -> Unit = viewModel::connec
             }
         }
         Box(modifier = Modifier.fillMaxSize()) {
-            val pageModifier = if (state.page == DenPage.ATTACHED) {
-                Modifier
-            } else {
-                Modifier.padding(innerPadding)
-            }
-            when (state.page) {
-                DenPage.CONNECT -> ConnectPage(state, viewModel, pageModifier, onConnect)
-                DenPage.WORKSPACES -> WorkspacesPage(state, viewModel, pageModifier)
-                DenPage.ATTACHED -> AttachedPage(state, viewModel, pageModifier)
-                DenPage.TAB_OVERVIEW -> TabOverviewPage(state, viewModel, pageModifier)
-                DenPage.SETTINGS -> SettingsPage(state, viewModel, pageModifier)
-                DenPage.INFO -> InfoPage(viewModel, pageModifier)
+            AnimatedContent(
+                targetState = state.page,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    fadeIn(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                    ) togetherWith fadeOut(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                    )
+                },
+                label = "pageTransition",
+            ) { page ->
+                val pageModifier = if (page == DenPage.ATTACHED) {
+                    Modifier
+                } else {
+                    Modifier.padding(innerPadding)
+                }
+                when (page) {
+                    DenPage.CONNECT -> ConnectPage(state, viewModel, pageModifier, onConnect)
+                    DenPage.WORKSPACES -> WorkspacesPage(state, viewModel, pageModifier)
+                    DenPage.ATTACHED -> AttachedPage(state, viewModel, pageModifier)
+                    DenPage.TAB_OVERVIEW -> TabOverviewPage(state, viewModel, pageModifier)
+                    DenPage.SETTINGS -> SettingsPage(state, viewModel, pageModifier)
+                    DenPage.INFO -> InfoPage(viewModel, pageModifier)
+                }
             }
             if (state.reloading) {
                 ReloadingNotice(
@@ -211,6 +240,39 @@ private fun ReloadingNotice(modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DenTopBar(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    CenterAlignedTopAppBar(
+        title = {
+            Text(
+                text = title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        navigationIcon = {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.settings_back),
+                    )
+                }
+            }
+        },
+        actions = actions,
+        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    )
+}
+
 @Composable
 private fun ConnectPage(
     state: DenUiState,
@@ -221,30 +283,32 @@ private fun ConnectPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .imePadding()
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .imePadding(),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.connect_title),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = viewModel::openInfo, enabled = !state.busy) {
-                Icon(
-                    imageVector = Icons.Filled.Info,
-                    contentDescription = stringResource(R.string.info_title),
-                )
-            }
-            IconButton(onClick = viewModel::openSettings, enabled = !state.busy) {
-                Icon(
-                    imageVector = Icons.Filled.Settings,
-                    contentDescription = stringResource(R.string.settings_title),
-                )
-            }
-        }
+        DenTopBar(
+            title = stringResource(R.string.connect_title),
+            actions = {
+                IconButton(onClick = viewModel::openInfo, enabled = !state.busy) {
+                    Icon(
+                        imageVector = Icons.Filled.Info,
+                        contentDescription = stringResource(R.string.info_title),
+                    )
+                }
+                IconButton(onClick = viewModel::openSettings, enabled = !state.busy) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = stringResource(R.string.settings_title),
+                    )
+                }
+            },
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
         if (state.knownHosts.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.known_hosts_title),
@@ -480,6 +544,7 @@ private fun ConnectPage(
                 },
             )
         }
+        }
     }
 }
 
@@ -523,23 +588,22 @@ private fun SshProviderChoiceDialog(state: DenUiState, viewModel: DenViewModel) 
 private fun InfoPage(viewModel: DenViewModel, modifier: Modifier) {
     val context = LocalContext.current
     val info = remember(context) { AppInfoProvider.load(context) }
+    BackHandler { viewModel.closeInfo() }
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .fillMaxSize(),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.info_title),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedButton(onClick = viewModel::closeInfo) {
-                Text(stringResource(R.string.settings_back))
-            }
-        }
+        DenTopBar(
+            title = stringResource(R.string.info_title),
+            onBack = viewModel::closeInfo,
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         Text(text = stringResource(R.string.info_app_section), style = MaterialTheme.typography.titleMedium)
         InfoRow(stringResource(R.string.info_app_name), info.appName)
         InfoRow(stringResource(R.string.info_version), info.versionName)
@@ -567,6 +631,7 @@ private fun InfoPage(viewModel: DenViewModel, modifier: Modifier) {
         ) {
             Text(stringResource(R.string.info_repo_link))
         }
+        }
     }
 }
 
@@ -586,23 +651,22 @@ private fun InfoRow(label: String, value: String) {
 
 @Composable
 private fun SettingsPage(state: DenUiState, viewModel: DenViewModel, modifier: Modifier) {
+    BackHandler { viewModel.closeSettings() }
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .fillMaxSize(),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.settings_title),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedButton(onClick = viewModel::closeSettings) {
-                Text(stringResource(R.string.settings_back))
-            }
-        }
+        DenTopBar(
+            title = stringResource(R.string.settings_title),
+            onBack = viewModel::closeSettings,
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         SettingsChoiceRow(
             title = stringResource(R.string.theme_title),
             options = DenTheme.entries,
@@ -687,6 +751,7 @@ private fun SettingsPage(state: DenUiState, viewModel: DenViewModel, modifier: M
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(R.string.info_title))
+        }
         }
     }
 }
@@ -813,29 +878,31 @@ private fun KnownHostRow(
 private fun WorkspacesPage(state: DenUiState, viewModel: DenViewModel, modifier: Modifier) {
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .fillMaxSize(),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.workspaces_title),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = viewModel::openInfo, enabled = !state.busy) {
-                Icon(
-                    imageVector = Icons.Filled.Info,
-                    contentDescription = stringResource(R.string.info_title),
-                )
-            }
-            IconButton(onClick = viewModel::openSettings, enabled = !state.busy) {
-                Icon(
-                    imageVector = Icons.Filled.Settings,
-                    contentDescription = stringResource(R.string.settings_title),
-                )
-            }
-        }
+        DenTopBar(
+            title = stringResource(R.string.workspaces_title),
+            actions = {
+                IconButton(onClick = viewModel::openInfo, enabled = !state.busy) {
+                    Icon(
+                        imageVector = Icons.Filled.Info,
+                        contentDescription = stringResource(R.string.info_title),
+                    )
+                }
+                IconButton(onClick = viewModel::openSettings, enabled = !state.busy) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = stringResource(R.string.settings_title),
+                    )
+                }
+            },
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
         if (state.listError != null) {
             Text(
                 text = stringResource(R.string.attached_error, state.listError),
@@ -884,6 +951,7 @@ private fun WorkspacesPage(state: DenUiState, viewModel: DenViewModel, modifier:
                     }
                 }
             }
+        }
         }
     }
 }
@@ -1075,20 +1143,18 @@ private fun TabOverviewPage(state: DenUiState, viewModel: DenViewModel, modifier
     BackHandler { viewModel.closeTabOverview() }
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .fillMaxSize(),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.tab_overview_title),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedButton(onClick = viewModel::closeTabOverview) {
-                Text(stringResource(R.string.settings_back))
-            }
-        }
+        DenTopBar(
+            title = stringResource(R.string.tab_overview_title),
+            onBack = viewModel::closeTabOverview,
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         if (state.workspaces.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.tab_overview_workspaces),
@@ -1206,6 +1272,7 @@ private fun TabOverviewPage(state: DenUiState, viewModel: DenViewModel, modifier
                     }
                 }
             }
+        }
         }
     }
 }
