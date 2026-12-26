@@ -15,8 +15,8 @@ android {
         applicationId = "de.pandale.den.android"
         minSdk = 24
         targetSdk = 37
-        versionCode = 20
-        versionName = "0.2.15"
+        versionCode = 21
+        versionName = "0.2.16"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
