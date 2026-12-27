@@ -4,6 +4,7 @@ import de.pandale.den.android.ssh.SshKeyProvider
 import org.connectbot.terminal.TerminalDimensions
 
 enum class DenPage {
+    HOME,
     CONNECT,
     WORKSPACES,
     ATTACHED,
@@ -48,6 +49,7 @@ data class DenUiState(
     val workspaces: List<WorkspaceRowState> = emptyList(),
     val listError: String? = null,
     val workspace: String? = null,
+    val connectedHost: String? = null,
     val attachedCount: Int = 0,
     val tabs: List<TabRowState> = emptyList(),
     val selectedTab: String? = null,

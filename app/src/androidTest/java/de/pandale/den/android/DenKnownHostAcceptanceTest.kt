@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -64,8 +65,7 @@ class DenKnownHostAcceptanceTest {
             target.onPasswordChange("synthetic-password")
             composeRule.waitForIdle()
 
-            composeRule.onNodeWithText("Connect", useUnmergedTree = true)
-                .performScrollTo()
+            composeRule.onNodeWithTag("connect-button")
                 .performClick()
             awaitUntil { target.state.value.page == DenPage.WORKSPACES && !target.state.value.busy }
 

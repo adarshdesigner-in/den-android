@@ -59,7 +59,7 @@ class CbsshWorkspaceTransport private constructor(
 
         suspend fun connect(
             config: DenSshConfig,
-            keyguardAgent: KeyguardAgent? = null,
+            sshKeyAgent: SshKeyAgent? = null,
         ): CbsshWorkspaceTransport {
             val client = SshClient(
                 SshClientConfig {
@@ -87,15 +87,15 @@ class CbsshWorkspaceTransport private constructor(
                 }
                 val authMethod: String
                 val authResult = when {
-                    config.keyguardEntry != null -> {
-                        if (keyguardAgent == null) {
+                    config.sshKeyEntry != null -> {
+                        if (sshKeyAgent == null) {
                             throw SshTransportException("SSH key agent not available")
                         }
-                        authMethod = "keyguard"
-                        keyguardAgent.bind(config.keyguardEntry.providerPackage.takeIf { it.isNotEmpty() })
-                        val handler = KeyguardAuthHandler(
-                            signer = KeyguardSigner { keyId, data -> keyguardAgent.sign(keyId, data) },
-                            keyEntry = config.keyguardEntry,
+                        authMethod = "ssh-key-app"
+                        sshKeyAgent.bind(config.sshKeyEntry.providerPackage.takeIf { it.isNotEmpty() })
+                        val handler = SshKeyAuthHandler(
+                            signer = SshKeySigner { keyId, data -> sshKeyAgent.sign(keyId, data) },
+                            keyEntry = config.sshKeyEntry,
                         )
                         client.authenticate(config.username, handler)
                     }

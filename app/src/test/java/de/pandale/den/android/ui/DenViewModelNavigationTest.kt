@@ -1,5 +1,7 @@
 package de.pandale.den.android.ui
 
+import android.app.PendingIntent
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -13,7 +15,11 @@ import de.pandale.den.android.core.RouteBridgeCodec
 import de.pandale.den.android.core.SessionIdentity
 import de.pandale.den.android.core.StdinWorkspaceTransport
 import de.pandale.den.android.core.WorkspacePicker
+import de.pandale.den.android.ssh.DenSshConfig
 import de.pandale.den.android.ssh.InMemoryDenHostKeyStore
+import de.pandale.den.android.ssh.OpenSshPublicKey
+import de.pandale.den.android.ssh.SshKeyEntry
+import de.pandale.den.android.ssh.SshKeyUserInteractionRequired
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -24,6 +30,7 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -40,6 +47,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 private const val HOST = "10.10.10.12"
 private const val PORT = 22
@@ -884,6 +895,50 @@ class DenViewModelNavigationTest {
     }
 
     @Test
+    fun oldLegClosureDuringReconnectStaysSilentAndKeepsTabs() = runBlocking {
+        val first = NavTransport()
+        val second = NavTransport()
+        val routeStarted = CompletableDeferred<Unit>()
+        val routeGate = CompletableDeferred<Unit>()
+        var transportCount = 0
+        val viewModelStore = ViewModelStore()
+        val target = viewModel(
+            viewModelStore,
+            first,
+            transportFactory = { if (transportCount++ == 0) first else second },
+        )
+        try {
+            attachWorkspace(target)
+            val tabs = target.state.value.tabs
+            second.routeStarted = routeStarted
+            second.routeGate = routeGate
+
+            val reconnect = target.reconnect()
+            assertNotNull(reconnect)
+            withTimeout(5_000) { routeStarted.await() }
+            awaitUntil(target) { it.reloading }
+            first.legs.single().output.close(IOException("old leg closed"))
+            delay(300)
+
+            assertNull(target.state.value.errorText)
+            assertEquals(tabs, target.state.value.tabs)
+            assertEquals(DenPage.ATTACHED, target.state.value.page)
+            assertTrue(target.state.value.reloading)
+
+            routeGate.complete(Unit)
+            reconnect!!.join()
+            val restored = awaitUntil(target) {
+                second.legs.isNotEmpty() && !it.busy && !it.reloading
+            }
+            assertNull(restored.errorText)
+            assertEquals(2, transportCount)
+        } finally {
+            routeGate.complete(Unit)
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
     fun hostResumeDuringColdRestoreDoesNotDuplicateAttach() = runBlocking {
         val transport = NavTransport()
         val reconnectStore = InMemoryReconnectStore()
@@ -1543,6 +1598,135 @@ class DenViewModelNavigationTest {
     }
 
     @Test
+    fun homeSwitchesWorkspaceOpensTabAndPreservesNavigationOrigin() = runBlocking {
+        val transport = NavTransport()
+        transport.rowsText = TWO_WORKSPACES
+        transport.zmxText = TWO_ZMX
+        val viewModelStore = ViewModelStore()
+        val target = viewModel(viewModelStore, transport)
+        try {
+            attachWorkspace(target)
+            target.openHome()
+            val home = awaitUntil(target) {
+                it.page == DenPage.HOME && it.workspaces.size == 2 && !it.busy
+            }
+            assertEquals("$HOST:$PORT", home.connectedHost)
+            assertEquals(listOf(WORKSPACE), home.tabs.map { it.session })
+
+            target.switchWorkspace("ws-two")
+            val switched = awaitUntil(target) {
+                it.page == DenPage.HOME && it.workspace == "ws-two" &&
+                    !it.busy && !it.reloading
+            }
+            assertEquals(listOf("ws-two"), switched.tabs.map { it.session })
+            assertEquals("ws-two", switched.selectedTab)
+
+            target.selectTab("ws-two")
+            awaitUntil(target) { it.page == DenPage.ATTACHED && !it.busy }
+            target.openHome()
+            awaitUntil(target) { it.page == DenPage.HOME }
+            target.openSettings()
+            awaitUntil(target) { it.page == DenPage.SETTINGS && !it.busy }
+            target.closeSettings()
+            awaitUntil(target) { it.page == DenPage.HOME && !it.busy }
+
+            target.openInfo()
+            assertEquals(DenPage.INFO, target.state.value.page)
+            target.closeInfo()
+            assertEquals(DenPage.HOME, target.state.value.page)
+
+            target.disconnect()
+            val disconnected = awaitUntil(target) {
+                it.page == DenPage.CONNECT && !it.busy
+            }
+            assertNull(disconnected.connectedHost)
+            assertTrue(disconnected.tabs.isEmpty())
+        } finally {
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
+    fun savedSessionRestoresToHomeWhenHomeIsInitialPage() = runBlocking {
+        val transport = NavTransport()
+        val reconnectStore = InMemoryReconnectStore()
+        val firstStore = ViewModelStore()
+        val secondStore = ViewModelStore()
+        val first = viewModel(firstStore, transport, reconnectStore)
+        try {
+            attachWorkspace(first)
+            val request = requireNotNull(reconnectStore.load())
+            firstStore.clear()
+
+            val second = viewModel(
+                secondStore,
+                transport,
+                reconnectStore,
+                initialPage = DenPage.HOME,
+            )
+            second.restoreReconnect(request)
+
+            val restored = awaitUntil(second) {
+                it.page == DenPage.HOME && it.selectedTab == WORKSPACE &&
+                    !it.busy && !it.reloading
+            }
+            assertEquals(WORKSPACE, restored.workspace)
+            assertEquals("$HOST:$PORT", restored.connectedHost)
+            assertEquals(listOf(WORKSPACE), restored.tabs.map { it.session })
+            assertNull(restored.errorText)
+        } finally {
+            firstStore.clear()
+            secondStore.clear()
+        }
+    }
+
+    @Test
+    fun sshKeySessionIsSavedAfterSuccessfulRestore() = runBlocking {
+        val transport = NavTransport()
+        val reconnectStore = InMemoryReconnectStore()
+        val viewModelStore = ViewModelStore()
+        val entry = SshKeyEntry(
+            keyId = "6034023326628698905",
+            description = "ssh-ed25519 via OpenKeychain",
+            publicKeyType = "ssh-ed25519",
+            publicKeyBlob = OpenSshPublicKey.parse(KEY_LINE).encoded,
+            providerPackage = "org.sufficientlysecure.keychain",
+            providerLabel = "OpenKeychain",
+        )
+        val request = ReconnectRequest(
+            WORKSPACE,
+            WORKSPACE,
+            DenSshConfig(
+                host = HOST,
+                username = "panda",
+                hostKey = OpenSshPublicKey.parse(KEY_LINE),
+                port = PORT,
+                sshKeyEntry = entry,
+            ),
+        )
+        reconnectStore.save(request)
+        val target = viewModel(viewModelStore, transport, reconnectStore)
+        try {
+            target.restoreReconnect(request)
+
+            val attached = awaitUntil(target) {
+                it.page == DenPage.ATTACHED && !it.busy && !it.reloading
+            }
+            assertEquals(WORKSPACE, attached.selectedTab)
+            val saved = requireNotNull(reconnectStore.load())
+            val savedEntry = requireNotNull(saved.config.sshKeyEntry)
+            assertEquals(entry.keyId, savedEntry.keyId)
+            assertEquals(entry.providerPackage, savedEntry.providerPackage)
+            assertEquals(entry.providerLabel, savedEntry.providerLabel)
+            assertTrue(entry.publicKeyBlob.contentEquals(savedEntry.publicKeyBlob))
+            assertNull(saved.config.password)
+            assertEquals("", saved.config.privateKeyData)
+        } finally {
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
     fun infoPageOpensAndClosesBackToConnect() = runBlocking {
         val target = DenViewModel()
         assertEquals(DenPage.CONNECT, target.state.value.page)
@@ -1561,6 +1745,7 @@ class DenViewModelNavigationTest {
         terminalFactory: DenTerminalFactory = NavTerminalFactory(),
         terminalEventGate: suspend () -> Unit = {},
         attachPublicationGate: suspend () -> Unit = {},
+        initialPage: DenPage = DenPage.CONNECT,
     ): DenViewModel {
         val factory = object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1573,6 +1758,7 @@ class DenViewModelNavigationTest {
                         transportFactory = { config -> transportFactory() },
                         terminalEventGate = terminalEventGate,
                         attachPublicationGate = attachPublicationGate,
+                        initialPage = initialPage,
                     ),
                 )!!
             }
@@ -1598,6 +1784,147 @@ class DenViewModelNavigationTest {
     }
 
     private suspend fun awaitUntil(target: DenViewModel, predicate: (DenUiState) -> Boolean): DenUiState {
+        withTimeout(5_000) {
+            while (!predicate(target.state.value)) {
+                delay(10)
+            }
+        }
+        return target.state.value
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class DenViewModelSshKeyInteractionTest {
+    @Test
+    fun initialAuthenticationInteractionRetriesConnect() = runBlocking {
+        val calls = AtomicInteger(0)
+        val transport = NavTransport()
+        val pendingIntent = pendingIntent()
+        val viewModelStore = ViewModelStore()
+        val target = newViewModel(viewModelStore) {
+            if (calls.incrementAndGet() == 1) {
+                throw SshKeyUserInteractionRequired(pendingIntent)
+            }
+            transport
+        }
+        val interactions = Collections.synchronizedList(mutableListOf<PendingIntent>())
+        val collector = launch { target.sshKeyInteraction.collect { interactions += it } }
+        try {
+            awaitInteractionCollector(target)
+            connectWithSshKey(target)
+            awaitUntil(target) { interactions.isNotEmpty() && !it.busy }
+            assertEquals(1, calls.get())
+            assertEquals(listOf(pendingIntent), interactions)
+            assertNull(target.state.value.connectError)
+
+            target.onSshKeyActivityResult(true, null, "")
+
+            val connected = awaitUntil(target) {
+                it.page == DenPage.WORKSPACES && !it.busy
+            }
+            assertEquals(2, calls.get())
+            assertEquals("$HOST:$PORT", connected.connectedHost)
+            assertEquals(1, interactions.size)
+            assertNull(connected.connectError)
+        } finally {
+            collector.cancel()
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
+    fun authenticationInteractionRetriesReconnectWithoutDuplicateTransport() = runBlocking {
+        val calls = AtomicInteger(0)
+        val first = NavTransport()
+        val second = NavTransport()
+        val pendingIntent = pendingIntent()
+        val viewModelStore = ViewModelStore()
+        val target = newViewModel(viewModelStore) {
+            when (calls.incrementAndGet()) {
+                1 -> first
+                2 -> throw SshKeyUserInteractionRequired(pendingIntent)
+                else -> second
+            }
+        }
+        val interactions = Collections.synchronizedList(mutableListOf<PendingIntent>())
+        val collector = launch { target.sshKeyInteraction.collect { interactions += it } }
+        try {
+            awaitInteractionCollector(target)
+            connectWithSshKey(target)
+            awaitUntil(target) { it.page == DenPage.WORKSPACES && !it.busy }
+            target.takeover(WORKSPACE)
+            awaitUntil(target) { it.page == DenPage.ATTACHED && !it.busy }
+            assertEquals(1, calls.get())
+
+            target.reconnect()
+            awaitUntil(target) {
+                interactions.isNotEmpty() && !it.busy && !it.reloading
+            }
+            assertEquals(2, calls.get())
+            assertEquals(listOf(pendingIntent), interactions)
+            assertNull(target.state.value.errorText)
+
+            target.onSshKeyActivityResult(true, null, "")
+
+            val restored = awaitUntil(target) {
+                calls.get() == 3 && second.legs.isNotEmpty() && !it.busy && !it.reloading
+            }
+            assertEquals(WORKSPACE, restored.selectedTab)
+            assertEquals(1, interactions.size)
+            assertNull(restored.errorText)
+        } finally {
+            collector.cancel()
+            viewModelStore.clear()
+        }
+    }
+
+    private fun newViewModel(
+        store: ViewModelStore,
+        transportFactory: suspend (DenSshConfig) -> RouteBridgeTransport,
+    ): DenViewModel = DenViewModel(
+        terminalFactory = NavTerminalFactory(),
+        hostKeyStore = InMemoryDenHostKeyStore(),
+        transportFactory = transportFactory,
+    ).also { store.put("vm", it) }
+
+    private fun connectWithSshKey(target: DenViewModel) {
+        target.onHostChange(HOST)
+        target.onPortChange(PORT.toString())
+        target.onUsernameChange("panda")
+        target.onHostKeyChange(KEY_LINE)
+        target.putSshKeyEntry(
+            SshKeyEntry(
+                keyId = "6034023326628698905",
+                description = "ssh-ed25519 via OpenKeychain",
+                publicKeyType = "ssh-ed25519",
+                publicKeyBlob = OpenSshPublicKey.parse(KEY_LINE).encoded,
+                providerPackage = "org.sufficientlysecure.keychain",
+                providerLabel = "OpenKeychain",
+            ),
+        )
+        target.connect()
+    }
+
+    private fun pendingIntent(): PendingIntent = PendingIntent.getActivity(
+        RuntimeEnvironment.getApplication(),
+        0,
+        Intent("org.example.RETRY_SSH_KEY"),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private suspend fun awaitInteractionCollector(target: DenViewModel) {
+        withTimeout(5_000) {
+            while (target.sshKeyInteractionCollectorCount.value == 0) {
+                delay(10)
+            }
+        }
+    }
+
+    private suspend fun awaitUntil(
+        target: DenViewModel,
+        predicate: (DenUiState) -> Boolean,
+    ): DenUiState {
         withTimeout(5_000) {
             while (!predicate(target.state.value)) {
                 delay(10)

@@ -13,6 +13,7 @@ RUNNER = "de.pandale.den.android.test/androidx.test.runner.AndroidJUnitRunner"
 WORKFLOW = "de.pandale.den.android.DenEmulatorAcceptanceTest"
 SUITES = [
     ("workflow-listing", f"{WORKFLOW}#listingTakeoverTabSwitchAndExplicitDetach", 1),
+    ("workflow-redesign", f"{WORKFLOW}#redesignNavigationAndLivePreviewRatio", 1),
     ("workflow-fzf-picker", f"{WORKFLOW}#fzfPickerOpensWorkspaceAndRoutesInput", 1),
     ("workflow-fzf-cancel", f"{WORKFLOW}#fzfPickerCancelReturnsToWorkspaceList", 1),
     ("workflow-two-tabs", f"{WORKFLOW}#rootAndTwoTabsFitWindowWithoutScrolling", 1),
@@ -214,14 +215,6 @@ def pull_screenshots(adb, evidence):
         60,
     )
     (evidence / "screenshot-pull.log").write_text(result.stdout)
-    for name in (
-        "den-secure-password.png",
-        "den-secure-passphrase.png",
-        "den-secure-private-key.png",
-        "den-password-typed.png",
-        "den-private-key-typed.png",
-    ):
-        adb_command(adb, ["pull", f"/data/local/tmp/{name}", str(destination / name)], 60)
     return result.returncode == 0
 
 
@@ -246,6 +239,7 @@ def main():
     parser.add_argument("--password-config", type=Path, required=True)
     parser.add_argument("--ime-driver", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--suite", action="append", dest="suites")
     args = parser.parse_args()
     evidence = args.evidence.expanduser().resolve()
     evidence.mkdir(parents=True, exist_ok=True)
@@ -264,9 +258,15 @@ def main():
     install_config(adb, args.config, "den-e2e.properties")
     install_config(adb, args.password_config, "den-password-e2e.properties")
 
+    selected_suites = [
+        suite for suite in SUITES if not args.suites or suite[0] in args.suites
+    ]
+    unknown_suites = set(args.suites or []) - {suite[0] for suite in selected_suites}
+    if unknown_suites:
+        parser.error(f"unknown suites: {', '.join(sorted(unknown_suites))}")
     results = [
         run_instrumentation(adb, evidence, name, class_name, expected)
-        for name, class_name, expected in SUITES
+        for name, class_name, expected in selected_suites
     ]
     results.append(run_ime(adb, evidence, args.ime_driver))
     screenshots_pulled = pull_screenshots(adb, evidence)

@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Den</string>
+    <string name="home_title">Den</string>
+    <string name="home_nav">Home</string>
+    <string name="home_live_sessions">Live sessions</string>
+    <string name="home_welcome_title">Your terminal workspace</string>
+    <string name="home_welcome_body">Connect to a den host to see live session previews here.</string>
+    <string name="home_connected_to">Connected to %1$s</string>
     <string name="connect_title">Connect to a den host</string>
     <string name="theme_title">App theme</string>
     <string name="settings_title">Settings</string>
@@ -27,13 +33,16 @@
     <string name="connect_host">Host (private LAN IPv4)</string>
     <string name="connect_port">Port</string>
     <string name="connect_username">Username</string>
+    <string name="connect_server_section">Server</string>
+    <string name="connect_authentication_section">Authentication</string>
+    <string name="connect_verification_section">Host verification</string>
     <string name="connect_auth_private_key">Private key</string>
     <string name="connect_auth_password">Password</string>
-    <string name="connect_auth_keyguard">SSH key app</string>
-    <string name="keyguard_select_key">Select key from SSH key app</string>
-    <string name="keyguard_change_key">Change</string>
-    <string name="keyguard_copy_key">Copy public key</string>
-    <string name="keyguard_copy_install_command">Copy install command</string>
+    <string name="connect_auth_ssh_key_app">SSH key app</string>
+    <string name="ssh_key_select_key">Select key from SSH key app</string>
+    <string name="ssh_key_change_key">Change</string>
+    <string name="ssh_key_copy_key">Copy public key</string>
+    <string name="ssh_key_copy_install_command">Copy install command</string>
     <string name="ssh_provider_choose_title">Choose SSH key app</string>
     <string name="ssh_provider_choose_body">Several apps on this device can provide SSH keys. Pick the one holding your key:</string>
     <string name="info_title">Info</string>
@@ -69,7 +78,7 @@
     <string name="error_invalid_host">Host must be a private IPv4 LAN address</string>
     <string name="error_invalid_port">Port must be a number from 1 to 65535</string>
     <string name="error_invalid_host_key">Host key must be one valid OpenSSH public key line</string>
-    <string name="workspaces_title">Existing workspaces</string>
+    <string name="workspaces_title">Workspaces</string>
     <string name="workspaces_empty">No existing workspaces on this host.</string>
     <string name="workspaces_tabs">Tabs: %1$s</string>
     <string name="workspace_takeover">Takeover</string>

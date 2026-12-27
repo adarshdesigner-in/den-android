@@ -13,10 +13,10 @@ import de.pandale.den.android.ssh.CbsshWorkspaceTransport
 import de.pandale.den.android.ssh.DenHostKeyStore
 import de.pandale.den.android.ssh.DenSshConfig
 import de.pandale.den.android.ssh.InMemoryDenHostKeyStore
-import de.pandale.den.android.ssh.KeyguardAgent
-import de.pandale.den.android.ssh.KeyguardKeyEntry
-import de.pandale.den.android.ssh.KeyguardKeyStore
-import de.pandale.den.android.ssh.KeyguardUserInteractionRequired
+import de.pandale.den.android.ssh.SshKeyAgent
+import de.pandale.den.android.ssh.SshKeyEntry
+import de.pandale.den.android.ssh.SshKeyStore
+import de.pandale.den.android.ssh.SshKeyUserInteractionRequired
 import de.pandale.den.android.ssh.OpenSshPublicKey
 import de.pandale.den.android.ssh.ProviderChoiceRequired
 import de.pandale.den.android.ssh.SshHostKeyUnknownException
@@ -56,6 +56,17 @@ private data class PendingHostKey(
     val config: DenSshConfig,
     val key: PublicKey,
     val restore: ReconnectRequest? = null,
+)
+
+private enum class SshKeyInteractionPurpose {
+    SELECT_KEY,
+    AUTHENTICATE,
+}
+
+private data class PendingSshKeyAuth(
+    val config: DenSshConfig,
+    val acknowledgedKey: PublicKey?,
+    val restore: ReconnectRequest?,
 )
 
 private sealed interface TerminalEvent {
@@ -131,12 +142,13 @@ class DenViewModel internal constructor(
     private val themeStore: ThemeStore = InMemoryThemeStore(),
     private val reconnectStore: ReconnectStore = InMemoryReconnectStore(),
     private val clipboardPort: ClipboardPort = ClipboardPort.NO_OP,
-    private val keyguardAgent: KeyguardAgent? = null,
-    private val keyguardKeyStore: KeyguardKeyStore? = null,
+    private val sshKeyAgent: SshKeyAgent? = null,
+    private val sshKeyStore: SshKeyStore? = null,
     private val terminalEventGate: suspend () -> Unit = {},
     private val attachPublicationGate: suspend () -> Unit = {},
+    initialPage: DenPage = DenPage.CONNECT,
     private val transportFactory: suspend (DenSshConfig) -> RouteBridgeTransport = {
-        CbsshWorkspaceTransport.connect(it, keyguardAgent)
+        CbsshWorkspaceTransport.connect(it, sshKeyAgent)
     },
 ) : ViewModel() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -144,10 +156,12 @@ class DenViewModel internal constructor(
     private val lifecycleLock = Any()
     private var hostResumeGeneration = 0L
 
-    private val mutableKeyguardInteraction = MutableSharedFlow<android.app.PendingIntent>(
+    private val mutableSshKeyInteraction = MutableSharedFlow<android.app.PendingIntent>(
         extraBufferCapacity = 1,
     )
-    val keyguardInteraction: SharedFlow<android.app.PendingIntent> = mutableKeyguardInteraction
+    val sshKeyInteraction: SharedFlow<android.app.PendingIntent> = mutableSshKeyInteraction
+    internal val sshKeyInteractionCollectorCount: StateFlow<Int>
+        get() = mutableSshKeyInteraction.subscriptionCount
 
     private val mutableLinkEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val linkEvents: SharedFlow<String> = mutableLinkEvents
@@ -164,7 +178,7 @@ class DenViewModel internal constructor(
         { mutableState.value.resolvedTerminalTheme },
         ::onTerminalClipboardCopy,
     )
-    private val mutableState = MutableStateFlow(DenUiState())
+    private val mutableState = MutableStateFlow(DenUiState(page = initialPage))
 
     val state: StateFlow<DenUiState> = mutableState
 
@@ -192,6 +206,15 @@ class DenViewModel internal constructor(
 
     @Volatile
     private var pendingHostKey: PendingHostKey? = null
+
+    private var settingsReturnPage: DenPage? = null
+    private var infoReturnPage: DenPage? = null
+
+    @Volatile
+    private var sshKeyInteractionPurpose: SshKeyInteractionPurpose? = null
+
+    @Volatile
+    private var pendingSshKeyAuth: PendingSshKeyAuth? = null
 
     @Volatile
     private var cleared = false
@@ -339,8 +362,6 @@ class DenViewModel internal constructor(
                 if (isStale() || route.path != currentRoutePath) {
                     return
                 }
-                // Closures while backgrounded or mid-reload are expected; the reconnect
-                // on resume re-establishes the route and reports failures itself.
                 if (!hostResumed || mutableState.value.reloading) {
                     return
                 }
@@ -357,16 +378,12 @@ class DenViewModel internal constructor(
                 if (isStale()) {
                     return
                 }
-                // While backgrounded, Android drops the SSH connection and all
-                // leg channels close. Don't remove tabs - the reconnect on
-                // resume re-establishes them. Processing closures here would
-                // tear down the session before reconnect can happen.
-                if (!hostResumed) {
+                if (!hostResumed || mutableState.value.reloading) {
                     return
                 }
                 val current = mutableState.value
-                val attachedOrOverview = current.page == DenPage.ATTACHED ||
-                    current.page == DenPage.TAB_OVERVIEW
+                val attachedOrOverview = current.page == DenPage.HOME ||
+                    current.page == DenPage.ATTACHED || current.page == DenPage.TAB_OVERVIEW
                 if (attachedOrOverview && current.workspace == session &&
                     WorkspacePicker.isPicker(session)
                 ) {
@@ -412,11 +429,14 @@ class DenViewModel internal constructor(
                 }
                 val selected = state.selected.identity.name
                 mutableState.update { current ->
-                    if (current.page != DenPage.ATTACHED && current.page != DenPage.TAB_OVERVIEW) {
+                    if (current.page != DenPage.HOME && current.page != DenPage.ATTACHED &&
+                        current.page != DenPage.TAB_OVERVIEW
+                    ) {
                         current
                     } else {
                         current.copy(
                             workspace = state.plan.workspace,
+                            connectedHost = connectedHostLabel(),
                             attachedCount = state.attachedCount,
                             tabs = state.plan.renderTabs.map {
                                 TabRowState(it.identity.name, it.title)
@@ -427,7 +447,8 @@ class DenViewModel internal constructor(
                         )
                     }
                 }
-                if (mutableState.value.page == DenPage.ATTACHED ||
+                if (mutableState.value.page == DenPage.HOME ||
+                    mutableState.value.page == DenPage.ATTACHED ||
                     mutableState.value.page == DenPage.TAB_OVERVIEW
                 ) {
                     val saveFailure = saveReconnectStore(state.plan.workspace, selected)
@@ -469,7 +490,9 @@ class DenViewModel internal constructor(
                 return@launch
             }
             mutableState.update { state ->
-                if (state.page == DenPage.TAB_OVERVIEW && session === current) {
+                if ((state.page == DenPage.TAB_OVERVIEW || state.page == DenPage.HOME) &&
+                    session === current
+                ) {
                     state.copy(workspaces = workspaces.toRows())
                 } else {
                     state
@@ -486,7 +509,7 @@ class DenViewModel internal constructor(
         launchOperation {
             val page = mutableState.value.page
             if (cleared || session !== current ||
-                (page != DenPage.ATTACHED && page != DenPage.TAB_OVERVIEW)
+                (page != DenPage.HOME && page != DenPage.ATTACHED && page != DenPage.TAB_OVERVIEW)
             ) {
                 return@launchOperation
             }
@@ -507,7 +530,10 @@ class DenViewModel internal constructor(
                 val attached = current.takeover(workspace, route)
                 attachPublicationGate()
                 mutableState.update { state ->
-                    state.withAttached(attached).copy(
+                    state.withAttached(
+                        attached,
+                        if (page == DenPage.HOME) DenPage.HOME else DenPage.ATTACHED,
+                    ).copy(
                         tabPreviews = emptyMap(),
                         errorText = null,
                         closeRequestedWorkspace = null,
@@ -554,6 +580,17 @@ class DenViewModel internal constructor(
 
     fun dismissConnectError() {
         mutableState.update { it.copy(connectError = null) }
+    }
+
+    fun dismissGlobalError() {
+        mutableState.update {
+            it.copy(
+                errorText = null,
+                connectError = null,
+                listError = null,
+                settingsError = null,
+            )
+        }
     }
 
     fun onThemeChange(theme: DenTheme) {
@@ -668,11 +705,88 @@ class DenViewModel internal constructor(
         }
     }
 
+    fun openHome() {
+        val current = mutableState.value
+        if (cleared || current.busy || current.page == DenPage.HOME) {
+            return
+        }
+        if (current.page == DenPage.SETTINGS) {
+            launchOperation {
+                val failure = reconnectFailureForPage(DenPage.HOME, mutableState.value)
+                if (failure != null) {
+                    mutableState.update {
+                        it.copy(settingsError = "Could not update auto reconnect: $failure")
+                    }
+                    return@launchOperation
+                }
+                settingsReturnPage = null
+                mutableState.update { state ->
+                    if (state.page == DenPage.SETTINGS) {
+                        state.copy(page = DenPage.HOME, settingsError = null)
+                    } else {
+                        state
+                    }
+                }
+                refreshOverviewWorkspaces()
+            }
+            return
+        }
+        mutableState.update {
+            it.copy(page = DenPage.HOME, connectError = null, settingsError = null)
+        }
+        refreshOverviewWorkspaces()
+    }
+
+    fun openConnect() {
+        val current = mutableState.value
+        if (cleared || current.busy) {
+            return
+        }
+        val target = synchronized(lifecycleLock) {
+            when {
+                session == null -> DenPage.CONNECT
+                currentRoutePath != null && current.workspace != null -> DenPage.HOME
+                else -> DenPage.WORKSPACES
+            }
+        }
+        if (current.page == target) {
+            return
+        }
+        if (current.page == DenPage.SETTINGS) {
+            launchOperation {
+                val failure = reconnectFailureForPage(target, mutableState.value)
+                if (failure != null) {
+                    mutableState.update {
+                        it.copy(settingsError = "Could not update auto reconnect: $failure")
+                    }
+                    return@launchOperation
+                }
+                settingsReturnPage = null
+                mutableState.update { state ->
+                    if (state.page == DenPage.SETTINGS) {
+                        state.copy(page = target, connectError = null, settingsError = null)
+                    } else {
+                        state
+                    }
+                }
+                if (target == DenPage.HOME) {
+                    refreshOverviewWorkspaces()
+                }
+            }
+            return
+        }
+        mutableState.update { it.copy(page = target, connectError = null, settingsError = null) }
+        if (target == DenPage.HOME) {
+            refreshOverviewWorkspaces()
+        }
+    }
+
     fun openSettings() {
         val current = mutableState.value
         if (cleared || current.busy || current.page == DenPage.SETTINGS) {
             return
         }
+        settingsReturnPage = current.page
         launchOperation {
             val failure = setReconnectRestoreOnLaunch(false)
             mutableState.update {
@@ -689,6 +803,7 @@ class DenViewModel internal constructor(
         if (cleared || current.busy || current.page == DenPage.INFO) {
             return
         }
+        infoReturnPage = current.page
         mutableState.update { it.copy(page = DenPage.INFO) }
     }
 
@@ -696,13 +811,9 @@ class DenViewModel internal constructor(
         if (cleared || mutableState.value.page != DenPage.INFO) {
             return
         }
-        val returnPage = synchronized(lifecycleLock) {
-            when {
-                session == null -> DenPage.CONNECT
-                currentRoutePath != null && mutableState.value.workspace != null -> DenPage.ATTACHED
-                else -> DenPage.WORKSPACES
-            }
-        }
+        val current = mutableState.value
+        val returnPage = infoReturnPage ?: fallbackPage(current)
+        infoReturnPage = null
         mutableState.update { state ->
             if (state.page == DenPage.INFO) state.copy(page = returnPage) else state
         }
@@ -712,32 +823,16 @@ class DenViewModel internal constructor(
         if (cleared || mutableState.value.page != DenPage.SETTINGS) {
             return
         }
-        val current = mutableState.value
-        val returnPage = synchronized(lifecycleLock) {
-            when {
-                session == null -> DenPage.CONNECT
-                currentRoutePath != null && current.workspace != null -> DenPage.ATTACHED
-                else -> DenPage.WORKSPACES
-            }
-        }
+        val returnPage = settingsReturnPage ?: fallbackPage(mutableState.value)
         launchOperation {
-            val failure = if (returnPage == DenPage.ATTACHED) {
-                val workspace = current.workspace
-                val selected = current.selectedTab
-                if (workspace != null && selected != null) {
-                    saveReconnectStore(workspace, selected)
-                } else {
-                    setReconnectRestoreOnLaunch(false)
-                }
-            } else {
-                setReconnectRestoreOnLaunch(false)
-            }
+            val failure = reconnectFailureForPage(returnPage, mutableState.value)
             if (failure != null) {
                 mutableState.update {
                     it.copy(settingsError = "Could not update auto reconnect: $failure")
                 }
                 return@launchOperation
             }
+            settingsReturnPage = null
             mutableState.update { state ->
                 if (state.page == DenPage.SETTINGS) {
                     state.copy(page = returnPage, settingsError = null)
@@ -745,6 +840,26 @@ class DenViewModel internal constructor(
                     state
                 }
             }
+        }
+    }
+
+    private fun fallbackPage(current: DenUiState): DenPage = synchronized(lifecycleLock) {
+        when {
+            session == null -> DenPage.CONNECT
+            currentRoutePath != null && current.workspace != null -> DenPage.ATTACHED
+            else -> DenPage.WORKSPACES
+        }
+    }
+
+    private fun reconnectFailureForPage(page: DenPage, current: DenUiState): String? {
+        val workspace = current.workspace
+        val selected = current.selectedTab
+        return if ((page == DenPage.HOME || page == DenPage.ATTACHED ||
+                page == DenPage.TAB_OVERVIEW) && workspace != null && selected != null
+        ) {
+            saveReconnectStore(workspace, selected)
+        } else {
+            setReconnectRestoreOnLaunch(false)
         }
     }
 
@@ -758,7 +873,7 @@ class DenViewModel internal constructor(
         it.copy(
             authMethod = value,
             errors = it.errors - ConnectField.PRIVATE_KEY - ConnectField.PASSWORD -
-                ConnectField.KEYGUARD_KEY,
+                ConnectField.SSH_KEY,
         )
     }
 
@@ -766,14 +881,14 @@ class DenViewModel internal constructor(
 
     fun onPasswordChange(value: String) = updateForm(ConnectField.PASSWORD) { it.copy(password = value) }
 
-    fun selectKeyguardKey(providerPackage: String? = null) {
-        val agent = keyguardAgent ?: run {
+    fun selectSshKey(providerPackage: String? = null) {
+        val agent = sshKeyAgent ?: run {
             mutableState.update {
                 it.copy(connectError = "No SSH key app is available on this device")
             }
             return
         }
-        val store = keyguardKeyStore ?: run {
+        val store = sshKeyStore ?: run {
             mutableState.update {
                 it.copy(connectError = "SSH key store is not available")
             }
@@ -786,11 +901,13 @@ class DenViewModel internal constructor(
             try {
                 agent.bind(providerPackage)
                 val (keyId, description) = agent.selectKey()
-                completeKeyguardKeySelection(agent, store, keyId, description)
+                completeSshKeySelection(agent, store, keyId, description)
             } catch (error: ProviderChoiceRequired) {
                 mutableState.update { it.copy(sshKeyProviders = error.providers) }
-            } catch (error: KeyguardUserInteractionRequired) {
-                mutableKeyguardInteraction.emit(error.pendingIntent)
+            } catch (error: SshKeyUserInteractionRequired) {
+                pendingSshKeyAuth = null
+                sshKeyInteractionPurpose = SshKeyInteractionPurpose.SELECT_KEY
+                mutableSshKeyInteraction.emit(error.pendingIntent)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -803,22 +920,24 @@ class DenViewModel internal constructor(
 
     fun onSshProviderChosen(packageName: String) {
         mutableState.update { it.copy(sshKeyProviders = emptyList()) }
-        selectKeyguardKey(packageName)
+        selectSshKey(packageName)
     }
 
     fun cancelProviderChoice() {
         mutableState.update { it.copy(sshKeyProviders = emptyList()) }
     }
 
-    fun onKeyguardKeySelected(keyId: String, description: String) {
-        val agent = keyguardAgent ?: return
-        val store = keyguardKeyStore ?: return
+    fun onSshKeySelected(keyId: String, description: String) {
+        val agent = sshKeyAgent ?: return
+        val store = sshKeyStore ?: return
         if (cleared || session != null || mutableState.value.busy) {
             return
         }
+        sshKeyInteractionPurpose = null
+        pendingSshKeyAuth = null
         launchOperation {
             try {
-                completeKeyguardKeySelection(agent, store, keyId, description)
+                completeSshKeySelection(agent, store, keyId, description)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -829,16 +948,16 @@ class DenViewModel internal constructor(
         }
     }
 
-    private suspend fun completeKeyguardKeySelection(
-        agent: KeyguardAgent,
-        store: KeyguardKeyStore,
+    private suspend fun completeSshKeySelection(
+        agent: SshKeyAgent,
+        store: SshKeyStore,
         keyId: String,
         description: String,
     ) {
         val sshPublicKey = agent.getSshPublicKey(keyId)
         val parsed = OpenSshPublicKey.parse(sshPublicKey)
         val provider = agent.boundProvider
-        val entry = KeyguardKeyEntry(
+        val entry = SshKeyEntry(
             keyId = keyId,
             description = description,
             publicKeyType = parsed.type,
@@ -852,8 +971,8 @@ class DenViewModel internal constructor(
         mutableState.update { current ->
             current.copy(
                 form = current.form.copy(
-                    keyguardEntry = entry,
-                    errors = current.form.errors - ConnectField.KEYGUARD_KEY,
+                    sshKeyEntry = entry,
+                    errors = current.form.errors - ConnectField.SSH_KEY,
                 ),
                 connectError = null,
                 sshKeyProviders = emptyList(),
@@ -861,24 +980,61 @@ class DenViewModel internal constructor(
         }
     }
 
-    fun clearKeyguardKey() = updateForm(ConnectField.KEYGUARD_KEY) {
-        it.copy(keyguardEntry = null)
+    fun clearSshKey() = updateForm(ConnectField.SSH_KEY) {
+        it.copy(sshKeyEntry = null)
     }
 
-    internal fun putKeyguardEntry(entry: KeyguardKeyEntry) {
+    internal fun putSshKeyEntry(entry: SshKeyEntry) {
         mutableState.update {
             it.copy(
                 form = it.form.copy(
-                    keyguardEntry = entry,
-                    authMethod = ConnectAuthMethod.KEYGUARD,
+                    sshKeyEntry = entry,
+                    authMethod = ConnectAuthMethod.SSH_KEY_APP,
                 ),
             )
         }
     }
 
-    fun onKeyguardResultUnreadable(message: String) {
+    fun onSshKeyActivityResult(success: Boolean, keyId: String?, description: String) {
+        val purpose = sshKeyInteractionPurpose
+        if (purpose == null) {
+            if (success && keyId != null) {
+                onSshKeySelected(keyId, description)
+            }
+            return
+        }
+        sshKeyInteractionPurpose = null
+        if (!success) {
+            pendingSshKeyAuth = null
+            return
+        }
+        when (purpose) {
+            SshKeyInteractionPurpose.SELECT_KEY -> {
+                if (keyId != null) {
+                    onSshKeySelected(keyId, description)
+                } else {
+                    selectSshKey()
+                }
+            }
+            SshKeyInteractionPurpose.AUTHENTICATE -> {
+                val pending = pendingSshKeyAuth
+                pendingSshKeyAuth = null
+                if (pending != null) {
+                    launchConnect(pending.config, pending.acknowledgedKey, pending.restore)
+                } else if (session != null) {
+                    reconnect()
+                } else {
+                    connect()
+                }
+            }
+        }
+    }
+
+    fun onSshKeyResultUnreadable(message: String) {
+        sshKeyInteractionPurpose = null
+        pendingSshKeyAuth = null
         mutableState.update {
-            it.copy(connectError = "SSH key selection failed: $message")
+            it.copy(connectError = "SSH key app result could not be read: $message")
         }
     }
 
@@ -903,10 +1059,10 @@ class DenViewModel internal constructor(
         mutableLinkEvents.tryEmit(url)
     }
 
-    fun copyKeyguardPublicKey() {
-        val entry = mutableState.value.form.keyguardEntry ?: return
+    fun copySshKeyPublicKey() {
+        val entry = mutableState.value.form.sshKeyEntry ?: return
         try {
-            clipboardPort.copyText(keyguardPublicKeyLine(entry))
+            clipboardPort.copyText(sshPublicKeyLine(entry))
             mutableState.update { it.copy(clipboardMime = "text/plain", errorText = null) }
         } catch (error: Exception) {
             mutableState.update {
@@ -917,10 +1073,10 @@ class DenViewModel internal constructor(
 
     fun copySshInstallCommand() {
         val state = mutableState.value
-        val entry = state.form.keyguardEntry ?: return
+        val entry = state.form.sshKeyEntry ?: return
         try {
             val command = SshInstallCommand.build(
-                publicKeyLine = keyguardPublicKeyLine(entry),
+                publicKeyLine = sshPublicKeyLine(entry),
                 username = state.form.username.trim(),
                 host = state.form.host.trim(),
                 port = state.form.port.trim(),
@@ -939,7 +1095,7 @@ class DenViewModel internal constructor(
         }
     }
 
-    internal fun keyguardPublicKeyLine(entry: KeyguardKeyEntry): String {
+    internal fun sshPublicKeyLine(entry: SshKeyEntry): String {
         val publicKey = org.connectbot.sshlib.PublicKey(entry.publicKeyType, entry.publicKeyBlob)
         val openSshFormat = OpenSshPublicKey.format(publicKey)
         val comment = entry.description.ifEmpty { entry.keyId }
@@ -1034,15 +1190,15 @@ class DenViewModel internal constructor(
             return
         }
         pendingHostKey = null
-        val keyguardEntry = keyguardKeyStore?.load(entry.host, entry.port)
+        val sshKeyEntry = sshKeyStore?.load(entry.host, entry.port)
         mutableState.update { current ->
             current.copy(
                 form = current.form.copy(
                     host = entry.host,
                     port = entry.port.toString(),
                     username = entry.username,
-                    authMethod = if (keyguardEntry != null) {
-                        ConnectAuthMethod.KEYGUARD
+                    authMethod = if (sshKeyEntry != null) {
+                        ConnectAuthMethod.SSH_KEY_APP
                     } else {
                         entry.authMethod
                     },
@@ -1050,7 +1206,7 @@ class DenViewModel internal constructor(
                     privateKey = "",
                     passphrase = "",
                     password = "",
-                    keyguardEntry = keyguardEntry,
+                    sshKeyEntry = sshKeyEntry,
                     errors = emptyMap(),
                 ),
                 connectError = null,
@@ -1075,6 +1231,8 @@ class DenViewModel internal constructor(
     fun previewTerminalFor(session: String?): TerminalEmulator? {
         return session?.let(terminals::previewTerminal)
     }
+
+    fun previewTextFor(session: String?): String = session?.let(::previewText).orEmpty()
 
     fun pasteTerminalInput(session: String?, text: String) {
         if (session == null || text.isEmpty()) {
@@ -1271,7 +1429,7 @@ class DenViewModel internal constructor(
 
     private fun canRestoreReconnect(): Boolean =
         !cleared && session == null && pendingHostKey == null && !mutableState.value.busy &&
-            mutableState.value.page == DenPage.CONNECT
+            (mutableState.value.page == DenPage.CONNECT || mutableState.value.page == DenPage.HOME)
 
     fun onLocalNetworkPermissionDenied() {
         if (cleared || session != null) {
@@ -1323,9 +1481,12 @@ class DenViewModel internal constructor(
         acknowledgedKey: PublicKey? = null,
         restore: ReconnectRequest? = null,
     ) {
-        if (cleared || session != null || mutableState.value.page != DenPage.CONNECT) {
+        if (cleared || session != null ||
+            (mutableState.value.page != DenPage.CONNECT && mutableState.value.page != DenPage.HOME)
+        ) {
             return
         }
+        val originPage = mutableState.value.page
         var created: DenClientSession? = null
         try {
             val keyToPersist: PublicKey?
@@ -1362,6 +1523,7 @@ class DenViewModel internal constructor(
                 return
             }
             created = null
+            mutableState.update { it.copy(connectedHost = connectedHostLabel()) }
             if (restore == null) {
                 val clearFailure = clearReconnectStore()
                 if (clearFailure != null) {
@@ -1408,7 +1570,10 @@ class DenViewModel internal constructor(
                     }
                     attachPublicationGate()
                     mutableState.update { current ->
-                        current.withAttached(attached).copy(
+                        current.withAttached(
+                            attached,
+                            if (originPage == DenPage.HOME) DenPage.HOME else DenPage.ATTACHED,
+                        ).copy(
                             form = current.form.copy(
                                 privateKey = "",
                                 passphrase = "",
@@ -1442,6 +1607,11 @@ class DenViewModel internal constructor(
             }
         } catch (error: CancellationException) {
             throw error
+        } catch (error: SshKeyUserInteractionRequired) {
+            pendingHostKey = null
+            pendingSshKeyAuth = PendingSshKeyAuth(config, acknowledgedKey, restore)
+            sshKeyInteractionPurpose = SshKeyInteractionPurpose.AUTHENTICATE
+            mutableSshKeyInteraction.emit(error.pendingIntent)
         } catch (error: SshHostKeyUnknownException) {
             if (acknowledgedKey == null && config.hostKey == null) {
                 pendingHostKey = PendingHostKey(config, error.key, restore)
@@ -1485,13 +1655,22 @@ class DenViewModel internal constructor(
     fun refresh() {
         val current = session ?: return
         launchOperation {
-            if (cleared || session !== current || mutableState.value.page != DenPage.WORKSPACES) {
+            val page = mutableState.value.page
+            if (cleared || session !== current ||
+                (page != DenPage.WORKSPACES && page != DenPage.HOME)
+            ) {
                 return@launchOperation
             }
             try {
                 val workspaces = current.listWorkspaces()
-                mutableState.update {
-                    it.copy(workspaces = workspaces.toRows(), listError = null)
+                mutableState.update { state ->
+                    if (session === current &&
+                        (state.page == DenPage.WORKSPACES || state.page == DenPage.HOME)
+                    ) {
+                        state.copy(workspaces = workspaces.toRows(), listError = null)
+                    } else {
+                        state
+                    }
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -1519,7 +1698,9 @@ class DenViewModel internal constructor(
     ) {
         val current = session ?: return
         launchOperation {
-            if (cleared || session !== current || mutableState.value.page != DenPage.WORKSPACES) {
+            if (cleared || session !== current ||
+                (mutableState.value.page != DenPage.WORKSPACES && mutableState.value.page != DenPage.HOME)
+            ) {
                 return@launchOperation
             }
             val route = try {
@@ -1568,6 +1749,12 @@ class DenViewModel internal constructor(
                     it.copy(
                         page = DenPage.CONNECT,
                         workspaces = emptyList(),
+                        connectedHost = null,
+                        workspace = null,
+                        attachedCount = 0,
+                        tabs = emptyList(),
+                        selectedTab = null,
+                        outputText = "",
                         connectError = "$failurePrefix: ${error.describe()}" +
                             clearFailure?.let { failure -> "; could not clear auto reconnect: $failure" }.orEmpty(),
                     )
@@ -1644,18 +1831,22 @@ class DenViewModel internal constructor(
     fun selectTab(sessionName: String) {
         val current = session ?: return
         if (mutableState.value.selectedTab == sessionName &&
-            mutableState.value.page != DenPage.TAB_OVERVIEW
+            mutableState.value.page != DenPage.TAB_OVERVIEW && mutableState.value.page != DenPage.HOME
         ) {
             return
         }
         launchOperation {
             val page = mutableState.value.page
             if (cleared || session !== current ||
-                (page != DenPage.ATTACHED && page != DenPage.TAB_OVERVIEW)
+                (page != DenPage.HOME && page != DenPage.ATTACHED && page != DenPage.TAB_OVERVIEW)
             ) {
                 return@launchOperation
             }
             try {
+                if (page == DenPage.HOME && mutableState.value.selectedTab == sessionName) {
+                    mutableState.update { it.copy(page = DenPage.ATTACHED) }
+                    return@launchOperation
+                }
                 val tab = current.select(sessionName)
                 mutableState.update {
                     it.copy(
@@ -1687,17 +1878,19 @@ class DenViewModel internal constructor(
     }
 
     internal fun onHostResume(): Job? {
-        val ticket = updateHostResume(true)
-        val current = session ?: return null
-        val routePath = currentRoutePath ?: return null
-        if (retainedConfig == null) {
+        val current = session
+        val routePath = currentRoutePath
+        if (current == null || routePath == null || retainedConfig == null) {
+            updateHostResume(true)
             return null
         }
         mutableState.update { it.copy(reloading = true) }
+        val ticket = updateHostResume(true)
         return launchOperation {
             try {
+                val page = mutableState.value.page
                 if (!isResumeTicketCurrent(ticket, current, routePath) ||
-                    mutableState.value.page != DenPage.ATTACHED
+                    (page != DenPage.HOME && page != DenPage.ATTACHED && page != DenPage.TAB_OVERVIEW)
                 ) {
                     return@launchOperation
                 }
@@ -1725,8 +1918,9 @@ class DenViewModel internal constructor(
             return null
         }
         return launchOperation {
+            val page = mutableState.value.page
             if (cleared || session !== current || currentRoutePath != routePath ||
-                mutableState.value.page != DenPage.ATTACHED
+                (page != DenPage.HOME && page != DenPage.ATTACHED && page != DenPage.TAB_OVERVIEW)
             ) {
                 return@launchOperation
             }
@@ -1736,6 +1930,7 @@ class DenViewModel internal constructor(
 
     private suspend fun reconnectCurrent(current: DenClientSession) {
         val config = retainedConfig ?: return
+        val originPage = mutableState.value.page
         mutableState.update { it.copy(reloading = true) }
         var freshTransport: RouteBridgeTransport? = null
         var handedOff = false
@@ -1745,7 +1940,9 @@ class DenViewModel internal constructor(
             val attached = current.reconnect(transport)
             handedOff = true
             attachPublicationGate()
-            mutableState.update { it.withAttached(attached) }
+            mutableState.update {
+                it.withAttached(attached, originPage)
+            }
             val saveFailure = saveReconnectStore(
                 attached.plan.workspace,
                 attached.selected.identity.name,
@@ -1757,6 +1954,10 @@ class DenViewModel internal constructor(
             }
         } catch (error: CancellationException) {
             throw error
+        } catch (error: SshKeyUserInteractionRequired) {
+            pendingSshKeyAuth = null
+            sshKeyInteractionPurpose = SshKeyInteractionPurpose.AUTHENTICATE
+            mutableSshKeyInteraction.emit(error.pendingIntent)
         } catch (error: Throwable) {
             val dead = try {
                 current.state() == null
@@ -1780,6 +1981,7 @@ class DenViewModel internal constructor(
                     it.copy(
                         page = DenPage.CONNECT,
                         workspaces = emptyList(),
+                        connectedHost = null,
                         workspace = null,
                         attachedCount = 0,
                         tabs = emptyList(),
@@ -1820,7 +2022,7 @@ class DenViewModel internal constructor(
         launchOperation {
             val page = mutableState.value.page
             if (cleared || session !== current ||
-                (page != DenPage.ATTACHED && page != DenPage.TAB_OVERVIEW)
+                (page != DenPage.HOME && page != DenPage.ATTACHED && page != DenPage.TAB_OVERVIEW)
             ) {
                 return@launchOperation
             }
@@ -1920,11 +2122,14 @@ class DenViewModel internal constructor(
         currentRoutePath = null
         buffers.clear()
         pendingHostKey = null
+        pendingSshKeyAuth = null
+        sshKeyInteractionPurpose = null
         clearTerminals()
         mutableState.update {
             it.copy(
                 workspaces = emptyList(),
                 listError = null,
+                connectedHost = null,
                 workspace = null,
                 attachedCount = 0,
                 tabs = emptyList(),
@@ -1967,6 +2172,8 @@ class DenViewModel internal constructor(
         currentRoutePath = null
         buffers.clear()
         pendingHostKey = null
+        pendingSshKeyAuth = null
+        sshKeyInteractionPurpose = null
         val clearFailure = if (clearReconnect) {
             clearReconnectStore()?.let { failure -> "Could not clear auto reconnect: $failure" }
         } else {
@@ -1978,6 +2185,7 @@ class DenViewModel internal constructor(
                 hostKeyPrompt = null,
                 workspaces = emptyList(),
                 listError = null,
+                connectedHost = null,
                 workspace = null,
                 attachedCount = 0,
                 tabs = emptyList(),
@@ -2135,6 +2343,8 @@ class DenViewModel internal constructor(
         }
     }
 
+    private fun connectedHostLabel(): String? = retainedConfig?.let { "${it.host}:${it.port}" }
+
     private fun rememberKnownHost(config: DenSshConfig) {
         val hostKey = config.hostKey ?: return
         try {
@@ -2144,7 +2354,7 @@ class DenViewModel internal constructor(
                     port = config.port,
                     username = config.username,
                     authMethod = when {
-                        config.keyguardEntry != null -> ConnectAuthMethod.KEYGUARD
+                        config.sshKeyEntry != null -> ConnectAuthMethod.SSH_KEY_APP
                         config.password != null -> ConnectAuthMethod.PASSWORD
                         else -> ConnectAuthMethod.PRIVATE_KEY
                     },
@@ -2161,6 +2371,8 @@ class DenViewModel internal constructor(
         block: (ConnectFormState) -> ConnectFormState,
     ) {
         pendingHostKey = null
+        pendingSshKeyAuth = null
+        sshKeyInteractionPurpose = null
         mutableState.update { current ->
             val changed = block(current.form)
             current.copy(
@@ -2186,14 +2398,18 @@ class DenViewModel internal constructor(
             }
         }
 
-    private fun DenUiState.withAttached(attached: ControllerState): DenUiState {
+    private fun DenUiState.withAttached(
+        attached: ControllerState,
+        page: DenPage = DenPage.ATTACHED,
+    ): DenUiState {
         mouseModes.retain(attached.legs.map { it.identity.name }.toSet())
         terminals.sync(attached.legs)
         val selected = attached.selected.identity.name
         currentRoutePath = attached.route.path
         return copy(
-            page = DenPage.ATTACHED,
+            page = page,
             workspace = attached.plan.workspace,
+            connectedHost = connectedHostLabel(),
             attachedCount = attached.attachedCount,
             tabs = attached.plan.renderTabs.map { TabRowState(it.identity.name, it.title) },
             selectedTab = selected,
@@ -2224,11 +2440,14 @@ class DenViewModel internal constructor(
             session = null
             retainedConfig = null
             pendingHostKey = null
+            pendingSshKeyAuth = null
+            sshKeyInteractionPurpose = null
             existing
         }
         currentRoutePath = null
         clearTerminals()
         terminalEvents.close()
+        sshKeyAgent?.unbind()
         if (current == null) {
             scope.cancel()
         } else {

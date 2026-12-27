@@ -4,13 +4,13 @@ import org.connectbot.sshlib.AuthHandler
 import org.connectbot.sshlib.AuthPublicKey
 import org.connectbot.sshlib.KeyboardInteractiveCallback
 
-fun interface KeyguardSigner {
+fun interface SshKeySigner {
     suspend fun sign(keyId: String, data: ByteArray): ByteArray
 }
 
-class KeyguardAuthHandler(
-    private val signer: KeyguardSigner,
-    private val keyEntry: KeyguardKeyEntry,
+class SshKeyAuthHandler(
+    private val signer: SshKeySigner,
+    private val keyEntry: SshKeyEntry,
 ) : AuthHandler {
     private var signatureRequested = false
 
@@ -25,7 +25,7 @@ class KeyguardAuthHandler(
 
     override suspend fun onSignatureRequest(key: AuthPublicKey, dataToSign: ByteArray): ByteArray {
         if (!key.publicKeyBlob.contentEquals(keyEntry.publicKeyBlob)) {
-            throw KeyguardException("Signature requested for unknown key")
+            throw SshKeyException("Signature requested for unknown key")
         }
         signatureRequested = true
         return signer.sign(keyEntry.keyId, dataToSign)
@@ -36,11 +36,11 @@ class KeyguardAuthHandler(
         instruction: String,
         prompts: List<KeyboardInteractiveCallback.Prompt>,
     ): List<String> {
-        throw KeyguardException(rejectionMessage())
+        throw SshKeyException(rejectionMessage())
     }
 
     override suspend fun onPasswordNeeded(): String {
-        throw KeyguardException(rejectionMessage())
+        throw SshKeyException(rejectionMessage())
     }
 
     private fun rejectionMessage(): String = if (signatureRequested) {
