@@ -273,14 +273,26 @@ private class NavClipboard(
 
 class DenViewModelNavigationTest {
     @Test
-    fun connectFromHomeListsAgainAndAllowsNewTakeover() = runBlocking {
+    fun workspaceDisplayNameStripsOnlyLeadingShaPrefix() {
+        assertEquals("den-android", workspaceDisplayName("eb72ee6a-den-android"))
+        assertEquals("den-android", workspaceDisplayName("EB72EE6A-den-android"))
+        assertEquals(".dotfiles", workspaceDisplayName("54ad306d-.dotfiles"))
+        assertEquals("den-android", workspaceDisplayName("den-android"))
+        assertEquals("1234567-den", workspaceDisplayName("1234567-den"))
+        assertEquals("123456789-den", workspaceDisplayName("123456789-den"))
+        assertEquals("zzzzzzzz-den", workspaceDisplayName("zzzzzzzz-den"))
+        assertEquals("12345678-", workspaceDisplayName("12345678-"))
+    }
+
+    @Test
+    fun backToWorkspacesListsAgainAndAllowsNewTakeover() = runBlocking {
         val transport = NavTransport()
         val reconnectStore = InMemoryReconnectStore()
         val viewModelStore = ViewModelStore()
         val target = viewModel(viewModelStore, transport, reconnectStore)
         try {
             connect(target)
-            awaitUntil(target) { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitUntil(target) { it.page == DenPage.HOME && !it.busy }
 
             target.takeover(WORKSPACE)
             val attached = awaitUntil(target) { it.page == DenPage.ATTACHED && !it.busy }
@@ -289,8 +301,11 @@ class DenViewModelNavigationTest {
 
             target.openHome()
             awaitUntil(target) { it.page == DenPage.HOME }
-            target.openConnect()
-            val listed = awaitUntil(target) { it.page == DenPage.WORKSPACES && !it.busy }
+            target.backToWorkspaces()
+            val listed = awaitUntil(target) {
+                it.page == DenPage.HOME && !it.busy && it.workspace == null &&
+                    it.selectedTab == null && it.tabs.isEmpty()
+            }
             assertEquals(listOf(WORKSPACE), listed.workspaces.map { it.name })
             assertNull(listed.listError)
             assertNull(listed.selectedTab)
@@ -317,14 +332,14 @@ class DenViewModelNavigationTest {
         val target = viewModel(viewModelStore, transport)
         try {
             connect(target)
-            awaitUntil(target) { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitUntil(target) { it.page == DenPage.HOME && !it.busy }
             target.takeover(WORKSPACE)
             awaitUntil(target) { it.page == DenPage.ATTACHED && !it.busy }
 
             transport.failDetachViewer = true
             target.backToWorkspaces()
 
-            val listed = awaitUntil(target) { it.page == DenPage.WORKSPACES && !it.busy }
+            val listed = awaitUntil(target) { it.page == DenPage.HOME && !it.busy }
             assertEquals("detach-viewer failure", listed.listError)
             assertEquals(0, transport.closeCount)
         } finally {
@@ -339,7 +354,7 @@ class DenViewModelNavigationTest {
         val target = viewModel(viewModelStore, transport)
         try {
             connect(target)
-            awaitUntil(target) { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitUntil(target) { it.page == DenPage.HOME && !it.busy }
             target.takeover(WORKSPACE)
             awaitUntil(target) { it.page == DenPage.ATTACHED && !it.busy }
 
@@ -364,7 +379,7 @@ class DenViewModelNavigationTest {
         val second = viewModel(secondStore, transport, reconnectStore)
         try {
             connect(first)
-            awaitUntil(first) { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitUntil(first) { it.page == DenPage.HOME && !it.busy }
             first.takeover(WORKSPACE)
             awaitUntil(first) { it.page == DenPage.ATTACHED && !it.busy }
             assertEquals(WORKSPACE, reconnectStore.load()?.workspace)
@@ -372,7 +387,7 @@ class DenViewModelNavigationTest {
             firstStore.clear()
             second.restoreReconnect()
 
-            val restored = awaitUntil(second) { it.page == DenPage.ATTACHED && !it.busy }
+            val restored = awaitUntil(second) { it.page == DenPage.HOME && !it.busy }
             assertEquals(WORKSPACE, restored.workspace)
             assertEquals(WORKSPACE, restored.selectedTab)
             assertEquals(2, transport.bridges.size)
@@ -398,7 +413,7 @@ class DenViewModelNavigationTest {
         try {
             attachWorkspace(first)
             first.backToWorkspaces()
-            awaitUntil(first) { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitUntil(first) { it.page == DenPage.HOME && !it.busy }
 
             val saved = reconnectStore.load()
             requireNotNull(saved)
@@ -560,7 +575,7 @@ class DenViewModelNavigationTest {
 
             connect(second)
 
-            awaitUntil(second) { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitUntil(second) { it.page == DenPage.HOME && !it.busy }
             assertNull(reconnectStore.load())
             assertFalse(reconnectStore.hasSavedRequest())
         } finally {
@@ -1091,7 +1106,7 @@ class DenViewModelNavigationTest {
             releasePublication.complete(Unit)
 
             val restored = awaitUntil(second) {
-                it.page == DenPage.ATTACHED && !it.busy
+                it.page == DenPage.HOME && !it.busy
             }
             assertEquals(WORKSPACE, restored.workspace)
             assertEquals(2, transport.bridges.size)
@@ -1134,12 +1149,12 @@ class DenViewModelNavigationTest {
             assertFalse(bridge.closed)
 
             target.backToWorkspaces()
-            awaitUntil(target) { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitUntil(target) { it.page == DenPage.HOME && !it.busy }
             target.openSettings()
             awaitUntil(target) { it.page == DenPage.SETTINGS && !it.busy }
             target.closeSettings()
-            awaitUntil(target) { it.page == DenPage.WORKSPACES && !it.busy }
-            assertEquals(DenPage.WORKSPACES, target.state.value.page)
+            awaitUntil(target) { it.page == DenPage.HOME && !it.busy }
+            assertEquals(DenPage.HOME, target.state.value.page)
         } finally {
             viewModelStore.clear()
         }
@@ -1155,7 +1170,7 @@ class DenViewModelNavigationTest {
         val second = viewModel(secondStore, transport, reconnectStore)
         try {
             connect(first)
-            awaitUntil(first) { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitUntil(first) { it.page == DenPage.HOME && !it.busy }
 
             first.openWorkspacePicker()
             val picker = awaitUntil(first) { it.page == DenPage.ATTACHED && !it.busy }
@@ -1168,7 +1183,7 @@ class DenViewModelNavigationTest {
             firstStore.clear()
             second.restoreReconnect()
 
-            val restored = awaitUntil(second) { it.page == DenPage.ATTACHED && !it.busy }
+            val restored = awaitUntil(second) { it.page == DenPage.HOME && !it.busy }
             assertEquals(saved?.workspace, restored.workspace)
             assertEquals(saved?.selectedTab, restored.selectedTab)
             assertNull(restored.connectError)
@@ -1180,6 +1195,64 @@ class DenViewModelNavigationTest {
     }
 
     @Test
+    fun pickerFromLiveOverviewReleasesCurrentWorkspace() = runBlocking {
+        val transport = NavTransport()
+        val viewModelStore = ViewModelStore()
+        val target = viewModel(viewModelStore, transport)
+        try {
+            attachWorkspace(target)
+            target.openHome()
+            awaitUntil(target) { it.page == DenPage.HOME && !it.busy }
+            val previousLegs = transport.legs.toList()
+            val previousBridges = transport.bridges.toList()
+
+            target.openWorkspacePicker()
+
+            val picker = awaitUntil(target) {
+                it.page == DenPage.ATTACHED && !it.busy &&
+                    WorkspacePicker.isPicker(it.workspace.orEmpty())
+            }
+            assertEquals(picker.workspace, picker.selectedTab)
+            assertTrue(previousLegs.isNotEmpty())
+            assertTrue(previousLegs.all { it.closed })
+            assertTrue(previousBridges.isNotEmpty())
+            assertTrue(previousBridges.all { it.closed })
+            assertEquals(0, transport.closeCount)
+            assertNull(target.state.value.connectError)
+        } finally {
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
+    fun pickerReleaseFailureStaysOnWorkspacesWithError() = runBlocking {
+        val transport = NavTransport()
+        val viewModelStore = ViewModelStore()
+        val target = viewModel(viewModelStore, transport)
+        try {
+            attachWorkspace(target)
+            target.openHome()
+            awaitUntil(target) { it.page == DenPage.HOME && !it.busy }
+            transport.failDetachViewer = true
+            val bridgeCount = transport.bridges.size
+
+            target.openWorkspacePicker()
+
+            val listed = awaitUntil(target) {
+                it.page == DenPage.HOME && !it.busy && it.listError == "detach-viewer failure"
+            }
+            assertNull(listed.workspace)
+            assertNull(listed.selectedTab)
+            assertTrue(listed.tabs.isEmpty())
+            assertEquals(bridgeCount, transport.bridges.size)
+            assertEquals(0, transport.closeCount)
+            assertNull(listed.connectError)
+        } finally {
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
     fun pickerExitReturnsToWorkspacesAndClearsRestore() = runBlocking {
         val transport = NavTransport()
         val reconnectStore = InMemoryReconnectStore()
@@ -1187,7 +1260,7 @@ class DenViewModelNavigationTest {
         val target = viewModel(viewModelStore, transport, reconnectStore)
         try {
             connect(target)
-            awaitUntil(target) { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitUntil(target) { it.page == DenPage.HOME && !it.busy }
             target.openWorkspacePicker()
             val attached = awaitUntil(target) { it.page == DenPage.ATTACHED && !it.busy }
             assertTrue(WorkspacePicker.isPicker(attached.workspace.orEmpty()))
@@ -1195,7 +1268,7 @@ class DenViewModelNavigationTest {
 
             transport.legs.single().output.close(IOException("picker exited"))
 
-            val listed = awaitUntil(target) { it.page == DenPage.WORKSPACES && !it.busy }
+            val listed = awaitUntil(target) { it.page == DenPage.HOME && !it.busy }
             assertNull(listed.workspace)
             assertNull(listed.selectedTab)
             assertNull(reconnectStore.load())
@@ -1707,7 +1780,7 @@ class DenViewModelNavigationTest {
             }
 
             val state = awaitUntil(target) {
-                it.page == DenPage.WORKSPACES && !it.busy
+                it.page == DenPage.HOME && !it.busy
             }
 
             assertEquals(2, created.size)
@@ -1832,7 +1905,7 @@ class DenViewModelNavigationTest {
             target.restoreReconnect(request)
 
             val attached = awaitUntil(target) {
-                it.page == DenPage.ATTACHED && !it.busy && !it.reloading
+                it.page == DenPage.HOME && !it.busy && !it.reloading
             }
             assertEquals(WORKSPACE, attached.selectedTab)
             val saved = requireNotNull(reconnectStore.load())
@@ -1890,7 +1963,7 @@ class DenViewModelNavigationTest {
 
     private suspend fun attachWorkspace(target: DenViewModel) {
         connect(target)
-        awaitUntil(target) { it.page == DenPage.WORKSPACES && !it.busy }
+        awaitUntil(target) { it.page == DenPage.HOME && !it.busy }
         target.takeover(WORKSPACE)
         awaitUntil(target) { it.page == DenPage.ATTACHED && !it.busy }
     }
@@ -1943,7 +2016,7 @@ class DenViewModelSshKeyInteractionTest {
             target.onSshKeyActivityResult(true, null, "")
 
             val connected = awaitUntil(target) {
-                it.page == DenPage.WORKSPACES && !it.busy
+                it.page == DenPage.HOME && !it.busy
             }
             assertEquals(2, calls.get())
             assertEquals("$HOST:$PORT", connected.connectedHost)
@@ -1974,7 +2047,7 @@ class DenViewModelSshKeyInteractionTest {
         try {
             awaitInteractionCollector(target)
             connectWithSshKey(target)
-            awaitUntil(target) { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitUntil(target) { it.page == DenPage.HOME && !it.busy }
             target.takeover(WORKSPACE)
             awaitUntil(target) { it.page == DenPage.ATTACHED && !it.busy }
             assertEquals(1, calls.get())

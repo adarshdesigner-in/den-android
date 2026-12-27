@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
             clipboardPort = AndroidClipboardPort(applicationContext),
             sshKeyAgent = SshKeyAgent(applicationContext),
             sshKeyStore = SshKeyStore(applicationContext),
-            initialPage = DenPage.HOME,
+            initialPage = DenPage.CONNECT,
         )
         ViewModelProvider(this, factory)[DenViewModel::class.java]
     }

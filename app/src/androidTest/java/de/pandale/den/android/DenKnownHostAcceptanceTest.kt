@@ -67,7 +67,7 @@ class DenKnownHostAcceptanceTest {
 
             composeRule.onNodeWithTag("connect-button")
                 .performClick()
-            awaitUntil { target.state.value.page == DenPage.WORKSPACES && !target.state.value.busy }
+            awaitUntil { target.state.value.page == DenPage.HOME && !target.state.value.busy }
 
             val expected = KnownHost(
                 KNOWN_HOST,

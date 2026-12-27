@@ -718,7 +718,7 @@ class DenViewModel internal constructor(
         }
         val hasSession = synchronized(lifecycleLock) { session != null }
         if (hasSession) {
-            if (current.page != DenPage.WORKSPACES) {
+            if (current.page != DenPage.HOME) {
                 if (current.page == DenPage.SETTINGS) {
                     settingsReturnPage = null
                 }
@@ -820,7 +820,7 @@ class DenViewModel internal constructor(
         when {
             session == null -> DenPage.CONNECT
             currentRoutePath != null && current.workspace != null -> DenPage.ATTACHED
-            else -> DenPage.WORKSPACES
+            else -> DenPage.HOME
         }
     }
 
@@ -1454,7 +1454,6 @@ class DenViewModel internal constructor(
         ) {
             return
         }
-        val originPage = mutableState.value.page
         var created: DenClientSession? = null
         try {
             val keyToPersist: PublicKey?
@@ -1508,7 +1507,7 @@ class DenViewModel internal constructor(
             if (restore == null) {
                 mutableState.update {
                     it.copy(
-                        page = DenPage.WORKSPACES,
+                        page = DenPage.HOME,
                         form = it.form.copy(
                             privateKey = "",
                             passphrase = "",
@@ -1538,10 +1537,7 @@ class DenViewModel internal constructor(
                     }
                     attachPublicationGate()
                     mutableState.update { current ->
-                        current.withAttached(
-                            attached,
-                            if (originPage == DenPage.HOME) DenPage.HOME else DenPage.ATTACHED,
-                        ).copy(
+                        current.withAttached(attached, DenPage.HOME).copy(
                             form = current.form.copy(
                                 privateKey = "",
                                 passphrase = "",
@@ -1625,7 +1621,7 @@ class DenViewModel internal constructor(
         launchOperation {
             val page = mutableState.value.page
             if (cleared || session !== current ||
-                (page != DenPage.WORKSPACES && page != DenPage.HOME)
+                page != DenPage.HOME
             ) {
                 return@launchOperation
             }
@@ -1633,7 +1629,7 @@ class DenViewModel internal constructor(
                 val workspaces = current.listWorkspaces()
                 mutableState.update { state ->
                     if (session === current &&
-                        (state.page == DenPage.WORKSPACES || state.page == DenPage.HOME)
+                        state.page == DenPage.HOME
                     ) {
                         state.copy(workspaces = workspaces.toRows(), listError = null)
                     } else {
@@ -1667,9 +1663,42 @@ class DenViewModel internal constructor(
         val current = session ?: return
         launchOperation {
             if (cleared || session !== current ||
-                (mutableState.value.page != DenPage.WORKSPACES && mutableState.value.page != DenPage.HOME)
+                mutableState.value.page != DenPage.HOME
             ) {
                 return@launchOperation
+            }
+            if (mutableState.value.workspace != null) {
+                currentRoutePath = null
+                val releaseFailure = try {
+                    current.releaseWorkspace()
+                    null
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    error.describe()
+                }
+                clearTerminals()
+                mutableState.update {
+                    it.copy(
+                        workspace = null,
+                        attachedCount = 0,
+                        tabs = emptyList(),
+                        selectedTab = null,
+                        statusText = null,
+                        notifyText = null,
+                        errorText = null,
+                        clipboardMime = null,
+                        tools = emptyList(),
+                        toolsLoaded = false,
+                        toolError = null,
+                        closeRequestedWorkspace = null,
+                        outputText = "",
+                        listError = releaseFailure ?: it.listError,
+                    )
+                }
+                if (releaseFailure != null) {
+                    return@launchOperation
+                }
             }
             val route = try {
                 current.createRoute()
@@ -2026,7 +2055,7 @@ class DenViewModel internal constructor(
                 clearTerminals()
                 mutableState.update {
                     it.copy(
-                        page = DenPage.WORKSPACES,
+                        page = DenPage.HOME,
                         workspaces = workspaces.toRows(),
                         listError = listOfNotNull(releaseFailure, restoreFailure)
                             .joinToString("; ").ifEmpty { null },

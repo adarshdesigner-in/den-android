@@ -23,9 +23,11 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -127,7 +129,7 @@ class DenEmulatorAcceptanceTest {
             val namesBefore = runBlocking { readZmxNames(current) }
 
             driveConnect(config.hostKey)
-            val listed = awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            val listed = awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             val row = listed.workspaces.firstOrNull { candidate -> candidate.name == workspace }
                 ?: throw AssertionError("workspace $workspace not listed")
@@ -156,8 +158,10 @@ class DenEmulatorAcceptanceTest {
             clickTab(editorTitle)
             awaitState { it.selectedTab == "$workspace:editor" }
             composeRule.waitForIdle()
-            composeRule.onNodeWithText(editorTitle).assertIsSelected()
-            composeRule.onNodeWithText(rootTitle).assertIsNotSelected()
+            composeRule.onNode(hasText(editorTitle) and hasTestTag("attached-tab"))
+                .assertIsSelected()
+            composeRule.onNode(hasText(rootTitle) and hasTestTag("attached-tab"))
+                .assertIsNotSelected()
             captureScreenshot("shot-tabstrip-selected.png")
 
             viewModel.detach()
@@ -203,7 +207,7 @@ class DenEmulatorAcceptanceTest {
             }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             composeRule.onNodeWithText("New workspace with fzf").performClick()
             val pickerState = awaitState {
@@ -281,7 +285,7 @@ class DenEmulatorAcceptanceTest {
             }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             composeRule.onNodeWithText("New workspace with fzf").performClick()
             val pickerState = awaitState {
@@ -292,7 +296,7 @@ class DenEmulatorAcceptanceTest {
 
             viewModel.dispatchSpecialKey(VTermKey.ESCAPE)
 
-            val listed = awaitState(30_000) { it.page == DenPage.WORKSPACES && !it.busy }
+            val listed = awaitState(30_000) { it.page == DenPage.HOME && !it.busy }
             assertNull(listed.workspace)
             assertNull(listed.selectedTab)
             assertTrue(listed.tabs.isEmpty())
@@ -339,7 +343,7 @@ class DenEmulatorAcceptanceTest {
             runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -383,7 +387,7 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, 1) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -488,7 +492,7 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, 2) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy && it.tabs.size == 2 }
@@ -546,7 +550,7 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, 1) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -629,13 +633,13 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
 
             composeRule.onNodeWithContentDescription("Workspace actions").assertDoesNotExist()
-            composeRule.onNodeWithContentDescription("Home").performClick()
+            composeRule.onNodeWithTag("attached-workspaces").performClick()
             awaitState { it.page == DenPage.HOME && !it.busy }
             composeRule.onNodeWithTag("session-reconnect").assertIsDisplayed()
             composeRule.onNodeWithTag("session-disconnect").assertIsDisplayed()
@@ -663,13 +667,13 @@ class DenEmulatorAcceptanceTest {
             val namesBefore = runBlocking { readZmxNames(current) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
             val sessionsBefore = attached.tabs.map { tab -> tab.session }
 
-            composeRule.onNodeWithContentDescription("Home").performClick()
+            composeRule.onNodeWithTag("attached-workspaces").performClick()
             awaitState { it.page == DenPage.HOME && !it.busy }
             composeRule.onNodeWithTag("session-reconnect").performClick()
             val reconnecting = awaitState { it.reloading }
@@ -708,7 +712,7 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, initialTabs.size + 1) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -776,7 +780,7 @@ class DenEmulatorAcceptanceTest {
             runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -806,12 +810,18 @@ class DenEmulatorAcceptanceTest {
             composeRule.activityRule.scenario.recreate()
 
             val restored = awaitState(90_000) {
-                it.page == DenPage.ATTACHED && !it.busy && it.selectedTab == editorSession &&
+                it.page == DenPage.HOME && !it.busy && it.selectedTab == editorSession &&
                     viewModel.terminalFor(editorSession) !== previousEmulator
             }
             assertEquals(workspace, restored.workspace)
             assertNull(restored.connectError)
             assertNull(restored.errorText)
+            composeRule.onNodeWithTag("session-preview-$editorSession")
+                .performScrollTo()
+                .performClick()
+            awaitState {
+                it.page == DenPage.ATTACHED && it.selectedTab == editorSession && !it.busy
+            }
             val restoredEmulator = viewModel.terminalFor(editorSession)
                 ?: throw AssertionError("no restored termlib emulator for $editorSession")
             typeText(restoredEmulator, "printf 'AUTORESTORE_%s\\n' OK")
@@ -840,15 +850,15 @@ class DenEmulatorAcceptanceTest {
                 created
             }
             runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
-            for (lastPage in listOf(DenPage.WORKSPACES, DenPage.SETTINGS)) {
+            for (lastPage in listOf(DenPage.HOME, DenPage.SETTINGS)) {
                 driveConnect(config.hostKey)
-                awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+                awaitState { it.page == DenPage.HOME && !it.busy }
                 clearKeyFormState()
                 viewModel.takeover(workspace)
                 awaitState { it.page == DenPage.ATTACHED && !it.busy }
-                if (lastPage == DenPage.WORKSPACES) {
+                if (lastPage == DenPage.HOME) {
                     viewModel.backToWorkspaces()
-                    awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+                    awaitState { it.page == DenPage.HOME && !it.busy }
                 } else {
                     viewModel.openSettings()
                     awaitState { it.page == DenPage.SETTINGS && !it.busy }
@@ -904,7 +914,7 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -948,7 +958,7 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -1042,7 +1052,7 @@ class DenEmulatorAcceptanceTest {
             val namesBefore = runBlocking { readZmxNames(current) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -1051,7 +1061,7 @@ class DenEmulatorAcceptanceTest {
             assertEquals(2, focus.exitCode)
             assertTrue(focus.stderr.contains("the screen that shows this session did not answer"))
 
-            awaitState(90_000) { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState(90_000) { it.page == DenPage.HOME && !it.busy }
 
             val after = runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
             assertEquals(before.legs, after.legs)
@@ -1078,7 +1088,7 @@ class DenEmulatorAcceptanceTest {
             runBlocking { awaitStatusTail(current, session) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -1192,7 +1202,7 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, 1) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -1288,7 +1298,7 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, 1) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -1415,7 +1425,7 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, 1) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -1507,7 +1517,7 @@ class DenEmulatorAcceptanceTest {
             runBlocking { readWorkspace(current, workspace, 1) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -1554,7 +1564,7 @@ class DenEmulatorAcceptanceTest {
             runBlocking { readWorkspace(current, workspace, 1) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -1593,7 +1603,7 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, 1) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -1690,7 +1700,7 @@ class DenEmulatorAcceptanceTest {
             runBlocking { readWorkspace(current, workspace, 1) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -1729,7 +1739,7 @@ class DenEmulatorAcceptanceTest {
             runBlocking { readWorkspace(current, workspace, 1) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -1777,7 +1787,7 @@ class DenEmulatorAcceptanceTest {
             runBlocking { readWorkspace(current, workspace, 1) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -1824,7 +1834,7 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, 1) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -1941,7 +1951,7 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, 2) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy && it.tabs.size == 2 }
@@ -1993,7 +2003,7 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, 1) }
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -2051,7 +2061,7 @@ class DenEmulatorAcceptanceTest {
             runBlocking { readWorkspace(current, workspace, 1) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -2131,21 +2141,22 @@ class DenEmulatorAcceptanceTest {
             val before = runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
 
             focusTerminal()
             awaitImeVisible()
-            composeRule.onNodeWithContentDescription("Home").performClick()
+            composeRule.onNodeWithTag("attached-workspaces").performClick()
             awaitState { it.page == DenPage.HOME && !it.busy }
             awaitImeHidden()
-            composeRule.onNodeWithTag("nav-home").assertIsSelected()
-            composeRule.onNodeWithTag("nav-connect").performClick()
-            val listed = awaitState { it.page == DenPage.WORKSPACES && !it.busy }
-            composeRule.onNodeWithTag("nav-connect").assertIsSelected()
-            composeRule.onNodeWithTag("nav-home").assertIsNotSelected()
+            composeRule.onNodeWithTag("bottom-navigation").assertDoesNotExist()
+            viewModel.backToWorkspaces()
+            val listed = awaitState {
+                it.page == DenPage.HOME && it.workspace == null && it.tabs.isEmpty() && !it.busy
+            }
+            composeRule.onNodeWithTag("workspace-new").assertIsDisplayed()
             assertNull(listed.listError)
             assertTrue(listed.workspaces.none { row -> row.name == refreshWorkspace })
             assertEquals(
@@ -2203,7 +2214,7 @@ class DenEmulatorAcceptanceTest {
             runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -2265,7 +2276,7 @@ class DenEmulatorAcceptanceTest {
             runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -2275,7 +2286,7 @@ class DenEmulatorAcceptanceTest {
             awaitState { it.selectedTab == workspace && !it.busy }
 
             composeRule.onNodeWithContentDescription("Tab overview").assertDoesNotExist()
-            composeRule.onNodeWithContentDescription("Home").performClick()
+            composeRule.onNodeWithTag("attached-workspaces").performClick()
             awaitState { it.page == DenPage.HOME && !it.busy }
             composeRule.onNodeWithText("Live sessions").assertIsDisplayed()
             composeRule.onNodeWithTag("session-preview-$workspace").performScrollTo()
@@ -2299,7 +2310,7 @@ class DenEmulatorAcceptanceTest {
             awaitState(30_000) { it.outputText.contains("HOME_OK") }
             captureScreenshot("shot-home-selected.png")
 
-            composeRule.onNodeWithContentDescription("Home").performClick()
+            composeRule.onNodeWithTag("attached-workspaces").performClick()
             awaitState { it.page == DenPage.HOME && !it.busy }
             awaitImeHidden()
             assertEquals(editorSession, viewModel.state.value.selectedTab)
@@ -2320,8 +2331,19 @@ class DenEmulatorAcceptanceTest {
     }
 
     @Test
+    fun disconnectedConnectBackFinishesActivity() {
+        val activity = composeRule.activity
+        assertEquals(DenPage.CONNECT, viewModel.state.value.page)
+        composeRule.onNodeWithTag("bottom-navigation").assertDoesNotExist()
+
+        composeRule.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+
+        composeRule.waitUntil(5_000) { activity.isFinishing }
+    }
+
+    @Test
     fun redesignNavigationAndLivePreviewRatio() {
-        val workspace = "android-emulator-redesign-${System.currentTimeMillis()}"
+        val workspace = "${System.currentTimeMillis().toString(16).takeLast(8)}-den-android"
         val tabs = listOf("editor")
         val editorSession = "$workspace:editor"
         var fixture: FixtureTransport? = null
@@ -2334,17 +2356,25 @@ class DenEmulatorAcceptanceTest {
             }
             runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
 
-            driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("New workspace with fzf", useUnmergedTree = true)
+            assertTrue(
+                composeRule.onAllNodesWithText("Connect to a den host", useUnmergedTree = true)
                     .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
+                    .isNotEmpty(),
+            )
+            composeRule.onNodeWithTag("bottom-navigation").assertDoesNotExist()
+            driveConnect(config.hostKey)
+            awaitState { it.page == DenPage.HOME && !it.busy }
+            composeRule.onNodeWithTag("workspaces-title").assertTextEquals("Workspaces")
+            composeRule.onNodeWithTag("workspace-new").assertIsDisplayed()
             captureDeviceScreenshot("shot-redesign-workspaces-device.png")
             clearKeyFormState()
             viewModel.takeover(workspace)
             val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
+            composeRule.onNodeWithTag("attached-workspace-title").assertTextEquals("den-android")
+            composeRule.onNodeWithContentDescription("Home").assertDoesNotExist()
+            composeRule.onNodeWithTag("attached-workspaces").assertIsDisplayed()
+            composeRule.onNodeWithTag("attached-settings").assertIsDisplayed()
+            composeRule.onNodeWithTag("bottom-navigation").assertDoesNotExist()
             val editorTitle = attached.tabs.single { it.session == editorSession }.title
             clickTab(editorTitle)
             awaitState { it.selectedTab == editorSession && !it.busy }
@@ -2355,13 +2385,28 @@ class DenEmulatorAcceptanceTest {
             awaitState(30_000) { it.outputText.contains("REDESIGN_LIVE") }
             captureDeviceScreenshot("shot-redesign-attached-device.png")
 
-            viewModel.openHome()
+            composeRule.onNodeWithTag("attached-settings").performClick()
+            awaitState { it.page == DenPage.SETTINGS && !it.busy }
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("App theme", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            captureDeviceScreenshot("shot-redesign-settings-device.png")
+            composeRule.onNodeWithContentDescription("Back").performClick()
+            awaitState {
+                it.page == DenPage.ATTACHED && it.selectedTab == editorSession && !it.busy
+            }
+
+            composeRule.onNodeWithTag("attached-workspaces").performClick()
             awaitState { it.page == DenPage.HOME && !it.busy }
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithTag("session-preview-$editorSession")
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
+            composeRule.onNodeWithText("New workspace with fzf", useUnmergedTree = true)
+                .assertIsDisplayed()
             captureDeviceScreenshot("shot-redesign-home-device.png")
             val bounds = composeRule.onNodeWithTag("session-preview-$editorSession")
                 .getUnclippedBoundsInRoot()
@@ -2372,19 +2417,9 @@ class DenEmulatorAcceptanceTest {
                 width > 0f && abs((height / width) - (16f / 9f)) < 0.05f,
             )
 
-            composeRule.onNodeWithTag("nav-settings").performClick()
-            awaitState { it.page == DenPage.SETTINGS && !it.busy }
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("App theme", useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-            captureDeviceScreenshot("shot-redesign-settings-device.png")
-            composeRule.onNodeWithTag("nav-home").performClick()
-            awaitState { it.page == DenPage.HOME && !it.busy }
-
             viewModel.openInfo()
             awaitState { it.page == DenPage.INFO }
+            composeRule.onNodeWithTag("info-app-icon").assertIsDisplayed()
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithText("License", useUnmergedTree = true)
                     .fetchSemanticsNodes()
@@ -2411,17 +2446,8 @@ class DenEmulatorAcceptanceTest {
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
+            composeRule.onNodeWithTag("bottom-navigation").assertDoesNotExist()
             captureDeviceScreenshot("shot-redesign-connect-device.png")
-            composeRule.onNodeWithTag("nav-home").performClick()
-            awaitState { it.page == DenPage.HOME && !it.busy }
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("Your terminal workspace", useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-            captureDeviceScreenshot("shot-redesign-welcome-device.png")
-            composeRule.onNodeWithTag("nav-connect").performClick()
-            awaitState { it.page == DenPage.CONNECT && !it.busy }
         } finally {
             cleanupAfterTest(fixture, workspace, tabs)
         }
@@ -2442,7 +2468,7 @@ class DenEmulatorAcceptanceTest {
             runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
 
             driveConnect(config.hostKey)
-            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            awaitState { it.page == DenPage.HOME && !it.busy }
             clearKeyFormState()
             viewModel.takeover(workspace)
             val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
@@ -2721,8 +2747,9 @@ class DenEmulatorAcceptanceTest {
     }
 
     private fun clickTab(title: String) {
+        val matcher = hasText(title) and hasTestTag("attached-tab")
         val deadline = System.currentTimeMillis() + 10_000
-        while (composeRule.onAllNodesWithText(title, useUnmergedTree = true)
+        while (composeRule.onAllNodes(matcher)
                 .fetchSemanticsNodes().isEmpty()
         ) {
             if (System.currentTimeMillis() >= deadline) {
@@ -2731,7 +2758,7 @@ class DenEmulatorAcceptanceTest {
             Thread.sleep(50)
             composeRule.waitForIdle()
         }
-        val tab = composeRule.onNodeWithText(title)
+        val tab = composeRule.onNode(matcher)
         try {
             tab.performScrollTo()
         } catch (error: AssertionError) {
