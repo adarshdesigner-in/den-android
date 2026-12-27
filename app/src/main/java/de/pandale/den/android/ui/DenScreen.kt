@@ -1244,6 +1244,7 @@ private fun AttachedPage(
     var imeVisible by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))
             .fillMaxSize(),
     ) {
@@ -1303,7 +1304,7 @@ private fun AttachedPage(
                         initialFontSize = state.fontSizeSp.sp,
                         backgroundColor = state.resolvedTerminalTheme.backgroundColor,
                         foregroundColor = state.resolvedTerminalTheme.foregroundColor,
-                        keyboardEnabled = true,
+                        keyboardEnabled = state.page == DenPage.ATTACHED,
                         showSoftKeyboard = true,
                         modifierManager = viewModel.modifiers,
                         onImeVisibilityChanged = { visible -> imeVisible = visible },
