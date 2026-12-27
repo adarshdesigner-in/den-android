@@ -7,6 +7,7 @@
     <string name="home_welcome_title">Your terminal workspace</string>
     <string name="home_welcome_body">Connect to a den host to see live session previews here.</string>
     <string name="home_connected_to">Connected to %1$s</string>
+    <string name="session_reconnect">Reconnect</string>
     <string name="connect_title">Connect to a den host</string>
     <string name="theme_title">App theme</string>
     <string name="settings_title">Settings</string>
@@ -85,14 +86,10 @@
     <string name="workspaces_refresh">Refresh</string>
     <string name="workspaces_new">New workspace with fzf</string>
     <string name="workspaces_disconnect">Disconnect</string>
-    <string name="menu_workspaces">Workspaces</string>
-    <string name="menu_actions">Workspace actions</string>
-    <string name="menu_reconnect">Reconnect</string>
-    <string name="menu_disconnect">Disconnect</string>
-    <string name="tab_overview">Tab overview</string>
-    <string name="tab_overview_title">Tabs</string>
-    <string name="tab_overview_open">Open tab %1$s</string>
-    <string name="tab_overview_selected">Selected</string>
+    <string name="session_preview_open">Open tab %1$s</string>
+    <string name="session_preview_selected">Selected</string>
+    <string name="hide_tab_bar">Hide tab bar</string>
+    <string name="show_tab_bar">Show tab bar</string>
     <string name="attached_error">Error: %1$s</string>
     <string name="close_requested_notice">Host requested close for %1$s; detached locally.</string>
     <string name="open_tool">Open tool</string>
@@ -105,6 +102,4 @@
     <string name="busy">Working...</string>
     <string name="error_dismiss">Dismiss</string>
     <string name="reloading_notice">Reconnecting...</string>
-    <string name="tab_overview_workspaces">Workspaces</string>
-    <string name="tab_overview_switch_workspace">Switch to workspace %1$s</string>
 </resources>

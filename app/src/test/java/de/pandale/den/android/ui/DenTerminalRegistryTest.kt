@@ -246,6 +246,29 @@ class DenTerminalRegistryTest {
     }
 
     @Test
+    fun syncPrunesRemovedDimensionsBeforeSameNameReuse() {
+        val factory = FakeFactory()
+        val registry = newRegistry(factory)
+        registry.sync(listOf(FakeLeg("one"), FakeLeg("two")))
+        val oneDimensions = TerminalDimensions(24, 80, 640, 384)
+        val twoDimensions = TerminalDimensions(40, 100, 800, 640)
+        registry.resizePreview("one", oneDimensions)
+        registry.resizePreview("two", twoDimensions)
+
+        registry.sync(listOf(FakeLeg("one")))
+
+        assertEquals(oneDimensions, registry.dimensions("one"))
+        assertNull(registry.dimensions("two"))
+        assertEquals(listOf(oneDimensions), factory.previewCreations.last().terminal.resizes)
+
+        registry.sync(listOf(FakeLeg("one"), FakeLeg("two")))
+
+        assertEquals(oneDimensions, registry.dimensions("one"))
+        assertNull(registry.dimensions("two"))
+        assertTrue(factory.previewCreations.last().terminal.resizes.isEmpty())
+    }
+
+    @Test
     fun clearClosesEveryTerminalAndIsIdempotent() {
         val factory = FakeFactory()
         val registry = newRegistry(factory)

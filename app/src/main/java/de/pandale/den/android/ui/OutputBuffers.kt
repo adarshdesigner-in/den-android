@@ -89,6 +89,11 @@ class LegOutputBuffers(private val capacityBytes: Int) {
     fun sessionCount(): Int = buffers.size
 
     @Synchronized
+    fun retain(sessions: Set<String>) {
+        buffers.keys.retainAll(sessions)
+    }
+
+    @Synchronized
     fun clear() {
         buffers.clear()
     }

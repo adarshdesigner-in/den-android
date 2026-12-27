@@ -383,7 +383,7 @@ class DenViewModel internal constructor(
                 }
                 val current = mutableState.value
                 val attachedOrOverview = current.page == DenPage.HOME ||
-                    current.page == DenPage.ATTACHED || current.page == DenPage.TAB_OVERVIEW
+                    current.page == DenPage.ATTACHED
                 if (attachedOrOverview && current.workspace == session &&
                     WorkspacePicker.isPicker(session)
                 ) {
@@ -429,9 +429,7 @@ class DenViewModel internal constructor(
                 }
                 val selected = state.selected.identity.name
                 mutableState.update { current ->
-                    if (current.page != DenPage.HOME && current.page != DenPage.ATTACHED &&
-                        current.page != DenPage.TAB_OVERVIEW
-                    ) {
+                    if (current.page != DenPage.HOME && current.page != DenPage.ATTACHED) {
                         current
                     } else {
                         current.copy(
@@ -448,8 +446,7 @@ class DenViewModel internal constructor(
                     }
                 }
                 if (mutableState.value.page == DenPage.HOME ||
-                    mutableState.value.page == DenPage.ATTACHED ||
-                    mutableState.value.page == DenPage.TAB_OVERVIEW
+                    mutableState.value.page == DenPage.ATTACHED
                 ) {
                     val saveFailure = saveReconnectStore(state.plan.workspace, selected)
                     if (saveFailure != null) {
@@ -460,19 +457,6 @@ class DenViewModel internal constructor(
                 }
             }
         }
-
-    fun openTabOverview() {
-        if (cleared || mutableState.value.busy || mutableState.value.page != DenPage.ATTACHED) {
-            return
-        }
-        val previews = mutableState.value.tabs.associate { tab ->
-            tab.session to previewText(tab.session)
-        }
-        mutableState.update {
-            it.copy(page = DenPage.TAB_OVERVIEW, tabPreviews = previews)
-        }
-        refreshOverviewWorkspaces()
-    }
 
     private fun previewText(session: String): String {
         val stripped = AnsiText.strip(buffers.snapshotText(session, PREVIEW_BYTES))
@@ -490,9 +474,7 @@ class DenViewModel internal constructor(
                 return@launch
             }
             mutableState.update { state ->
-                if ((state.page == DenPage.TAB_OVERVIEW || state.page == DenPage.HOME) &&
-                    session === current
-                ) {
+                if (state.page == DenPage.HOME && session === current) {
                     state.copy(workspaces = workspaces.toRows())
                 } else {
                     state
@@ -509,7 +491,7 @@ class DenViewModel internal constructor(
         launchOperation {
             val page = mutableState.value.page
             if (cleared || session !== current ||
-                (page != DenPage.HOME && page != DenPage.ATTACHED && page != DenPage.TAB_OVERVIEW)
+                (page != DenPage.HOME && page != DenPage.ATTACHED)
             ) {
                 return@launchOperation
             }
@@ -534,7 +516,6 @@ class DenViewModel internal constructor(
                         attached,
                         if (page == DenPage.HOME) DenPage.HOME else DenPage.ATTACHED,
                     ).copy(
-                        tabPreviews = emptyMap(),
                         errorText = null,
                         closeRequestedWorkspace = null,
                     )
@@ -565,13 +546,6 @@ class DenViewModel internal constructor(
                 mutableState.update { it.copy(reloading = false) }
             }
         }
-    }
-
-    fun closeTabOverview() {
-        if (cleared || mutableState.value.page != DenPage.TAB_OVERVIEW) {
-            return
-        }
-        mutableState.update { it.copy(page = DenPage.ATTACHED) }
     }
 
     fun dismissError() {
@@ -742,19 +716,22 @@ class DenViewModel internal constructor(
         if (cleared || current.busy) {
             return
         }
-        val target = synchronized(lifecycleLock) {
-            when {
-                session == null -> DenPage.CONNECT
-                currentRoutePath != null && current.workspace != null -> DenPage.HOME
-                else -> DenPage.WORKSPACES
+        val hasSession = synchronized(lifecycleLock) { session != null }
+        if (hasSession) {
+            if (current.page != DenPage.WORKSPACES) {
+                if (current.page == DenPage.SETTINGS) {
+                    settingsReturnPage = null
+                }
+                backToWorkspaces()
             }
+            return
         }
-        if (current.page == target) {
+        if (current.page == DenPage.CONNECT) {
             return
         }
         if (current.page == DenPage.SETTINGS) {
             launchOperation {
-                val failure = reconnectFailureForPage(target, mutableState.value)
+                val failure = reconnectFailureForPage(DenPage.CONNECT, mutableState.value)
                 if (failure != null) {
                     mutableState.update {
                         it.copy(settingsError = "Could not update auto reconnect: $failure")
@@ -764,20 +741,16 @@ class DenViewModel internal constructor(
                 settingsReturnPage = null
                 mutableState.update { state ->
                     if (state.page == DenPage.SETTINGS) {
-                        state.copy(page = target, connectError = null, settingsError = null)
+                        state.copy(page = DenPage.CONNECT, connectError = null, settingsError = null)
                     } else {
                         state
                     }
                 }
-                if (target == DenPage.HOME) {
-                    refreshOverviewWorkspaces()
-                }
             }
             return
         }
-        mutableState.update { it.copy(page = target, connectError = null, settingsError = null) }
-        if (target == DenPage.HOME) {
-            refreshOverviewWorkspaces()
+        mutableState.update {
+            it.copy(page = DenPage.CONNECT, connectError = null, settingsError = null)
         }
     }
 
@@ -854,8 +827,8 @@ class DenViewModel internal constructor(
     private fun reconnectFailureForPage(page: DenPage, current: DenUiState): String? {
         val workspace = current.workspace
         val selected = current.selectedTab
-        return if ((page == DenPage.HOME || page == DenPage.ATTACHED ||
-                page == DenPage.TAB_OVERVIEW) && workspace != null && selected != null
+        return if ((page == DenPage.HOME || page == DenPage.ATTACHED) &&
+            workspace != null && selected != null
         ) {
             saveReconnectStore(workspace, selected)
         } else {
@@ -1288,11 +1261,6 @@ class DenViewModel internal constructor(
                 current.putClipboard(content.mime, content.data)
             } catch (_: Exception) {
                 // Host clipboard is best effort; the file path already works everywhere.
-            }
-            mutableState.update {
-                it.copy(
-                    errorText = "Image saved on the host: $path - press Enter to attach it.",
-                )
             }
         } catch (error: CancellationException) {
             throw error
@@ -1831,14 +1799,14 @@ class DenViewModel internal constructor(
     fun selectTab(sessionName: String) {
         val current = session ?: return
         if (mutableState.value.selectedTab == sessionName &&
-            mutableState.value.page != DenPage.TAB_OVERVIEW && mutableState.value.page != DenPage.HOME
+            mutableState.value.page != DenPage.HOME
         ) {
             return
         }
         launchOperation {
             val page = mutableState.value.page
             if (cleared || session !== current ||
-                (page != DenPage.HOME && page != DenPage.ATTACHED && page != DenPage.TAB_OVERVIEW)
+                (page != DenPage.HOME && page != DenPage.ATTACHED)
             ) {
                 return@launchOperation
             }
@@ -1890,7 +1858,7 @@ class DenViewModel internal constructor(
             try {
                 val page = mutableState.value.page
                 if (!isResumeTicketCurrent(ticket, current, routePath) ||
-                    (page != DenPage.HOME && page != DenPage.ATTACHED && page != DenPage.TAB_OVERVIEW)
+                    (page != DenPage.HOME && page != DenPage.ATTACHED)
                 ) {
                     return@launchOperation
                 }
@@ -1920,7 +1888,7 @@ class DenViewModel internal constructor(
         return launchOperation {
             val page = mutableState.value.page
             if (cleared || session !== current || currentRoutePath != routePath ||
-                (page != DenPage.HOME && page != DenPage.ATTACHED && page != DenPage.TAB_OVERVIEW)
+                (page != DenPage.HOME && page != DenPage.ATTACHED)
             ) {
                 return@launchOperation
             }
@@ -1960,13 +1928,21 @@ class DenViewModel internal constructor(
             mutableSshKeyInteraction.emit(error.pendingIntent)
         } catch (error: Throwable) {
             val dead = try {
-                current.state() == null
+                val routePath = currentRoutePath
+                current.state() == null || routePath == null || !current.isRouteActive(routePath)
             } catch (stateError: CancellationException) {
                 throw stateError
             } catch (stateError: Throwable) {
                 true
             }
             if (dead) {
+                withContext(NonCancellable) {
+                    try {
+                        current.detach()
+                    } catch (cleanupError: Throwable) {
+                        error.addSuppressed(cleanupError)
+                    }
+                }
                 synchronized(lifecycleLock) {
                     if (session === current) {
                         session = null
@@ -1987,6 +1963,7 @@ class DenViewModel internal constructor(
                         tabs = emptyList(),
                         selectedTab = null,
                         outputText = "",
+                        errorText = null,
                         connectError = "Reconnect failed and the session closed: ${error.describe()}" +
                             clearFailure?.let { failure -> "; could not clear auto reconnect: $failure" }.orEmpty(),
                     )
@@ -2022,7 +1999,8 @@ class DenViewModel internal constructor(
         launchOperation {
             val page = mutableState.value.page
             if (cleared || session !== current ||
-                (page != DenPage.HOME && page != DenPage.ATTACHED && page != DenPage.TAB_OVERVIEW)
+                (page != DenPage.HOME && page != DenPage.ATTACHED &&
+                    page != DenPage.CONNECT && page != DenPage.SETTINGS)
             ) {
                 return@launchOperation
             }
@@ -2402,8 +2380,10 @@ class DenViewModel internal constructor(
         attached: ControllerState,
         page: DenPage = DenPage.ATTACHED,
     ): DenUiState {
-        mouseModes.retain(attached.legs.map { it.identity.name }.toSet())
+        val sessionNames = attached.legs.mapTo(HashSet()) { it.identity.name }
+        mouseModes.retain(sessionNames)
         terminals.sync(attached.legs)
+        buffers.retain(sessionNames)
         val selected = attached.selected.identity.name
         currentRoutePath = attached.route.path
         return copy(
@@ -2413,6 +2393,7 @@ class DenViewModel internal constructor(
             attachedCount = attached.attachedCount,
             tabs = attached.plan.renderTabs.map { TabRowState(it.identity.name, it.title) },
             selectedTab = selected,
+            terminalDims = terminalDims.filterKeys { name -> name in sessionNames },
             statusText = null,
             notifyText = null,
             errorText = null,

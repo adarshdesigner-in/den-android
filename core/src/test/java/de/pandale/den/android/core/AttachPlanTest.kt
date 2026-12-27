@@ -144,7 +144,7 @@ class AttachPlanTest {
     }
 
     @Test
-    fun reconnectRequiresExactLegIdentities() {
+    fun reconnectAllowsMembershipChangesButRejectsReplacementIdentities() {
         val rows = listOf(root, tab)
         val names = setOf(root.name, tab.name)
         val previous = AttachPlan.forWorkspace(rows, names, root.name)
@@ -155,18 +155,37 @@ class AttachPlanTest {
         )
         assertEquals("new title", retitled.tabs.single().displayName)
 
+        val removed = AttachPlan.validateReconnect(previous, listOf(tab), setOf(tab.name))
+        assertNull(removed.root)
+        assertEquals(listOf(tab.name), removed.legs.map { it.name })
+        val added = AttachPlan.validateReconnect(
+            previous,
+            listOf(root, tab, alpha),
+            setOf(root.name, tab.name, alpha.name),
+        )
+        assertEquals(listOf(root.name, alpha.name, tab.name), added.legs.map { it.name })
+
+        val orderedPrevious = AttachPlan.forWorkspace(
+            listOf(root, tab, alpha),
+            setOf(root.name, tab.name, alpha.name),
+            root.name,
+        )
+        val reordered = AttachPlan.validateReconnect(
+            orderedPrevious,
+            listOf(root, tab, alpha.copy(displayName = "z title")),
+            setOf(root.name, tab.name, alpha.name),
+        )
+        assertEquals(listOf(tab.name, alpha.name), reordered.tabs.map { it.identity.name })
+
         assertThrows(IllegalArgumentException::class.java) {
             AttachPlan.validateReconnect(previous, listOf(root, tab.copy(pid = 9999)), names)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            AttachPlan.validateReconnect(previous, listOf(tab), setOf(tab.name))
+            AttachPlan.validateReconnect(previous, listOf(root.copy(created = 41), tab), names)
         }
+        val replacement = tab.copy(name = "workspace-one:replacement", created = 43, pid = 1300)
         assertThrows(IllegalArgumentException::class.java) {
-            AttachPlan.validateReconnect(
-                previous,
-                listOf(root, tab, alpha),
-                setOf(root.name, tab.name, alpha.name),
-            )
+            AttachPlan.validateReconnect(previous, listOf(replacement), setOf(replacement.name))
         }
     }
 }

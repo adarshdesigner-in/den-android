@@ -39,6 +39,21 @@ class LegOutputBuffersTest {
     }
 
     @Test
+    fun retainPrunesRemovedSessionsBeforeSameNameReuse() {
+        val buffers = LegOutputBuffers(16)
+        buffers.append("one", "old".toByteArray())
+        buffers.append("two", "keep".toByteArray())
+
+        buffers.retain(setOf("two"))
+
+        assertEquals(1, buffers.sessionCount())
+        assertEquals("", buffers.snapshotText("one", 16))
+        assertEquals("keep", buffers.snapshotText("two", 16))
+        buffers.append("one", "new".toByteArray())
+        assertEquals("new", buffers.snapshotText("one", 16))
+    }
+
+    @Test
     fun clearRemovesAllSessions() {
         val buffers = LegOutputBuffers(8)
         buffers.append("one", "aaa".toByteArray())

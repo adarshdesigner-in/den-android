@@ -83,6 +83,7 @@ class DenTerminalRegistry(
     @Synchronized
     fun sync(legs: List<AttachLeg>) {
         val desired = legs.associateBy { it.identity.name }
+        dimensions.keys.retainAll(desired.keys)
         val iterator = entries.iterator()
         while (iterator.hasNext()) {
             val current = iterator.next()

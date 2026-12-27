@@ -8,7 +8,6 @@ enum class DenPage {
     CONNECT,
     WORKSPACES,
     ATTACHED,
-    TAB_OVERVIEW,
     SETTINGS,
     INFO,
 }
@@ -53,7 +52,6 @@ data class DenUiState(
     val attachedCount: Int = 0,
     val tabs: List<TabRowState> = emptyList(),
     val selectedTab: String? = null,
-    val tabPreviews: Map<String, String> = emptyMap(),
     val terminalDims: Map<String, TerminalDimensions> = emptyMap(),
     val statusText: String? = null,
     val notifyText: String? = null,

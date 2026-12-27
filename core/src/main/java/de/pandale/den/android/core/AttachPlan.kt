@@ -54,7 +54,15 @@ object AttachPlan {
         zmxNames: Set<String>,
     ): WorkspaceAttach {
         val fresh = forWorkspace(rows, zmxNames, previous.workspace)
-        require(previous.legs == fresh.legs) { "workspace identity changed" }
+        val freshIdentities = fresh.legs.associateBy { it.name }
+        val hasUnchangedIdentity = previous.legs.any { identity ->
+            freshIdentities[identity.name] == identity
+        }
+        val hasChangedIdentity = previous.legs.any { identity ->
+            val freshIdentity = freshIdentities[identity.name]
+            freshIdentity != null && freshIdentity != identity
+        }
+        require(hasUnchangedIdentity && !hasChangedIdentity) { "workspace identity changed" }
         return fresh
     }
 }

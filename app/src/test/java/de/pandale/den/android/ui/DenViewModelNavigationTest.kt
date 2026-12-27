@@ -45,6 +45,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -272,7 +273,7 @@ private class NavClipboard(
 
 class DenViewModelNavigationTest {
     @Test
-    fun backToWorkspacesListsAgainAndAllowsNewTakeover() = runBlocking {
+    fun connectFromHomeListsAgainAndAllowsNewTakeover() = runBlocking {
         val transport = NavTransport()
         val reconnectStore = InMemoryReconnectStore()
         val viewModelStore = ViewModelStore()
@@ -286,7 +287,9 @@ class DenViewModelNavigationTest {
             assertEquals(WORKSPACE, attached.selectedTab)
             assertEquals(1, transport.bridges.size)
 
-            target.backToWorkspaces()
+            target.openHome()
+            awaitUntil(target) { it.page == DenPage.HOME }
+            target.openConnect()
             val listed = awaitUntil(target) { it.page == DenPage.WORKSPACES && !it.busy }
             assertEquals(listOf(WORKSPACE), listed.workspaces.map { it.name })
             assertNull(listed.listError)
@@ -895,6 +898,126 @@ class DenViewModelNavigationTest {
     }
 
     @Test
+    fun reconnectIdentityChangeClearsDeadRouteAndSavedSession() = runBlocking {
+        val first = NavTransport()
+        val second = NavTransport().apply {
+            rowsText = ROWS.replace("\"pid\":1000", "\"pid\":9999")
+        }
+        val reconnectStore = InMemoryReconnectStore()
+        var transportCount = 0
+        val viewModelStore = ViewModelStore()
+        val target = viewModel(
+            viewModelStore,
+            first,
+            reconnectStore,
+            transportFactory = { if (transportCount++ == 0) first else second },
+        )
+        try {
+            attachWorkspace(target)
+            val session = target.state.value.selectedTab
+            requireNotNull(session)
+            first.bridges.single().finish()
+            awaitUntil(target) { it.errorText?.startsWith("Route ") == true }
+
+            target.reconnect()
+
+            val state = awaitUntil(target) {
+                it.page == DenPage.CONNECT && !it.busy && it.connectError != null
+            }
+            assertTrue(state.connectError.orEmpty().contains("workspace identity changed"))
+            assertNull(state.errorText)
+            assertTrue(state.tabs.isEmpty())
+            assertNull(reconnectStore.load())
+            assertNull(target.terminalFor(session))
+            assertTrue(first.closeCount >= 1)
+            assertTrue(first.legs.all { leg -> leg.closed })
+            assertTrue(first.bridges.all { bridge -> bridge.closed })
+        } finally {
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
+    fun reconnectIdentityChangePreservesLiveRoute() = runBlocking {
+        val first = NavTransport()
+        val second = NavTransport().apply {
+            rowsText = ROWS.replace("\"pid\":1000", "\"pid\":9999")
+        }
+        val reconnectStore = InMemoryReconnectStore()
+        var transportCount = 0
+        val viewModelStore = ViewModelStore()
+        val target = viewModel(
+            viewModelStore,
+            first,
+            reconnectStore,
+            transportFactory = { if (transportCount++ == 0) first else second },
+        )
+        try {
+            attachWorkspace(target)
+            val session = target.state.value.selectedTab
+            requireNotNull(session)
+            val terminal = target.terminalFor(session)
+
+            target.reconnect()
+
+            val state = awaitUntil(target) {
+                !it.busy && it.errorText?.startsWith("Reconnect failed: workspace identity changed") == true
+            }
+            assertEquals(DenPage.ATTACHED, state.page)
+            assertEquals(session, state.selectedTab)
+            assertSame(terminal, target.terminalFor(session))
+            assertTrue(reconnectStore.hasSavedRequest())
+        } finally {
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
+    fun reconnectRemovalPrunesBufferDimensionsAndTerminal() = runBlocking {
+        val editor = "ws-one:editor"
+        val first = NavTransport().apply {
+            rowsText = ROWS.trimEnd().dropLast(1) +
+                ",{\"name\":\"ws-one:editor\",\"kind\":\"tab\",\"display\":\"editor\"," +
+                "\"workspace\":\"ws-one\",\"created\":41,\"pid\":1001," +
+                "\"cwd\":\"file://den-d/work/one\"}]"
+            zmxText = listOf(WORKSPACE, editor).joinToString("\n", postfix = "\n")
+        }
+        val second = NavTransport()
+        val terminalFactory = NavTerminalFactory()
+        var transportCount = 0
+        val viewModelStore = ViewModelStore()
+        val target = viewModel(
+            viewModelStore,
+            first,
+            terminalFactory = terminalFactory,
+            transportFactory = { if (transportCount++ == 0) first else second },
+        )
+        try {
+            attachWorkspace(target)
+            assertEquals(editor, target.state.value.selectedTab)
+            val dimensions = TerminalDimensions(24, 80, 800, 600)
+            terminalFactory.resizes.getValue(editor).invoke(dimensions)
+            first.legs.single { leg -> leg.identity.name == editor }
+                .output.trySend("old".encodeToByteArray())
+            awaitUntil(target) {
+                it.terminalDims.containsKey(editor) && it.outputText.contains("old")
+            }
+
+            target.reconnect()
+
+            val state = awaitUntil(target) {
+                it.page == DenPage.ATTACHED && !it.busy && it.selectedTab == WORKSPACE
+            }
+            assertEquals(listOf(WORKSPACE), state.tabs.map { tab -> tab.session })
+            assertFalse(state.terminalDims.containsKey(editor))
+            assertEquals("", target.previewTextFor(editor))
+            assertNull(target.terminalFor(editor))
+        } finally {
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
     fun oldLegClosureDuringReconnectStaysSilentAndKeepsTabs() = runBlocking {
         val first = NavTransport()
         val second = NavTransport()
@@ -1191,8 +1314,9 @@ class DenViewModelNavigationTest {
             target.pasteTerminalClipboard(session)
 
             awaitUntil(target) {
-                it.errorText?.startsWith("Image saved on the host:") == true
+                !it.busy && terminalFactory.pastes.isNotEmpty()
             }
+            assertNull(target.state.value.errorText)
             val paste = terminalFactory.pastes.single()
             assertTrue(paste.second.startsWith("@/tmp/den-paste-"))
             assertTrue(paste.second.endsWith(".png "))
@@ -1201,10 +1325,6 @@ class DenViewModelNavigationTest {
             assertTrue(transport.stdinPayloads.first().contentEquals("hello".encodeToByteArray()))
             assertFalse(transport.stdinPayloads.first().contentEquals("aGVsbG8=".encodeToByteArray()))
             assertEquals(DenCommand.clipboard("image/png"), transport.stdinCommands[1])
-            assertEquals(
-                "Image saved on the host: $path - press Enter to attach it.",
-                target.state.value.errorText,
-            )
         } finally {
             viewModelStore.clear()
         }
@@ -1231,8 +1351,9 @@ class DenViewModelNavigationTest {
             target.onExtraKeyPress(ExtraKey.PASTE)
 
             awaitUntil(target) {
-                it.errorText?.startsWith("Image saved on the host:") == true
+                !it.busy && terminalFactory.pastes.isNotEmpty()
             }
+            assertNull(target.state.value.errorText)
             val paste = terminalFactory.pastes.single()
             assertTrue(paste.second.startsWith("@/tmp/den-paste-"))
             val path = paste.second.removePrefix("@").trim()
@@ -1301,8 +1422,9 @@ class DenViewModelNavigationTest {
             assertTrue(target.onInterceptCtrlV(session, keyDown = true))
 
             awaitUntil(target) {
-                it.errorText?.startsWith("Image saved on the host:") == true
+                !it.busy && terminalFactory.pastes.isNotEmpty()
             }
+            assertNull(target.state.value.errorText)
             val paste = terminalFactory.pastes.single()
             assertTrue(paste.second.startsWith("@/tmp/den-paste-"))
             val path = paste.second.removePrefix("@").trim()
@@ -1380,7 +1502,7 @@ class DenViewModelNavigationTest {
     }
 
     @Test
-    fun tabOverviewShowsStrippedPreviewsAndWorkspaceList() = runBlocking {
+    fun homeShowsStrippedPreviewsAndWorkspaceList() = runBlocking {
         val transport = NavTransport()
         transport.rowsText = TWO_WORKSPACES
         transport.zmxText = TWO_ZMX
@@ -1397,12 +1519,12 @@ class DenViewModelNavigationTest {
             )
             awaitUntil(target) { it.outputText.contains("hello") }
 
-            target.openTabOverview()
+            target.openHome()
 
             val state = awaitUntil(target) {
-                it.page == DenPage.TAB_OVERVIEW && it.workspaces.size == 2
+                it.page == DenPage.HOME && it.workspaces.size == 2
             }
-            assertEquals("hello\nworldlink", state.tabPreviews[session])
+            assertEquals("hello\nworldlink", target.previewTextFor(session))
             assertEquals(listOf("ws-one", "ws-two"), state.workspaces.map { it.name })
         } finally {
             viewModelStore.clear()
@@ -1410,7 +1532,7 @@ class DenViewModelNavigationTest {
     }
 
     @Test
-    fun switchWorkspaceAttachesToOtherWorkspace() = runBlocking {
+    fun switchWorkspaceFromHomeShowsOtherWorkspace() = runBlocking {
         val transport = NavTransport()
         transport.rowsText = TWO_WORKSPACES
         transport.zmxText = TWO_ZMX
@@ -1419,13 +1541,13 @@ class DenViewModelNavigationTest {
         val target = viewModel(viewModelStore, transport, terminalFactory = terminalFactory)
         try {
             attachWorkspace(target)
-            target.openTabOverview()
-            awaitUntil(target) { it.page == DenPage.TAB_OVERVIEW && it.workspaces.size == 2 }
+            target.openHome()
+            awaitUntil(target) { it.page == DenPage.HOME && it.workspaces.size == 2 }
 
             target.switchWorkspace("ws-two")
 
             val state = awaitUntil(target) {
-                it.page == DenPage.ATTACHED && it.workspace == "ws-two" &&
+                it.page == DenPage.HOME && it.workspace == "ws-two" &&
                     !it.busy && !it.reloading
             }
             assertEquals("ws-two", state.selectedTab)
@@ -1445,14 +1567,14 @@ class DenViewModelNavigationTest {
         val target = viewModel(viewModelStore, transport)
         try {
             attachWorkspace(target)
-            target.openTabOverview()
-            awaitUntil(target) { it.page == DenPage.TAB_OVERVIEW }
+            target.openHome()
+            awaitUntil(target) { it.page == DenPage.HOME }
 
             target.switchWorkspace("ws-one")
 
             delay(100)
             val state = target.state.value
-            assertEquals(DenPage.TAB_OVERVIEW, state.page)
+            assertEquals(DenPage.HOME, state.page)
             assertEquals("ws-one", state.workspace)
             assertFalse(state.busy)
             assertFalse(state.reloading)
@@ -1471,11 +1593,11 @@ class DenViewModelNavigationTest {
         val target = viewModel(viewModelStore, transport, terminalFactory = terminalFactory)
         try {
             attachWorkspace(target)
-            target.openTabOverview()
-            awaitUntil(target) { it.page == DenPage.TAB_OVERVIEW && it.workspaces.size == 2 }
+            target.openHome()
+            awaitUntil(target) { it.page == DenPage.HOME && it.workspaces.size == 2 }
             target.switchWorkspace("ws-two")
             awaitUntil(target) {
-                it.page == DenPage.ATTACHED && it.workspace == "ws-two" &&
+                it.page == DenPage.HOME && it.workspace == "ws-two" &&
                     !it.busy && !it.reloading
             }
 

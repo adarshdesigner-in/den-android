@@ -133,6 +133,7 @@ class DenEmulatorAcceptanceTest {
                 ?: throw AssertionError("workspace $workspace not listed")
             assertTrue(row.tabTitles.contains("alpha"))
             assertTrue(row.tabTitles.contains("editor"))
+            composeRule.onNodeWithTag("workspaces-list").performScrollToNode(hasText(workspace))
             assertVisibleText(workspace)
             captureScreenshot("shot-workspaces.png")
 
@@ -148,7 +149,7 @@ class DenEmulatorAcceptanceTest {
                 assertVisibleText(tab.title)
             }
             captureScreenshot("shot-tabstrip.png")
-            composeRule.onNodeWithContentDescription("Workspace actions").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Workspace actions").assertDoesNotExist()
 
             val editorTitle = attached.tabs.single { it.session == "$workspace:editor" }.title
             val rootTitle = attached.tabs.single { it.session == workspace }.title
@@ -568,12 +569,16 @@ class DenEmulatorAcceptanceTest {
 
             port.copyImage("image/png", second64)
             viewModel.pasteTerminalClipboard(workspace)
-            val info = awaitState(30_000) {
-                it.errorText?.startsWith("Image saved on the host:") == true
+            val pasted = awaitState(30_000) {
+                !it.busy && it.outputText.contains("@/tmp/den-paste-")
             }
-            assertTrue(info.errorText!!.contains("/tmp/den-paste-"))
-            awaitState(30_000) { it.outputText.contains("@/tmp/den-paste-") }
-            viewModel.dismissError()
+            assertNull(pasted.errorText)
+            composeRule.waitForIdle()
+            assertTrue(
+                composeRule.onAllNodesWithText("Dismiss", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
             val remoteRead = ShellQuote.command(
                 listOf(
                     "env",
@@ -611,7 +616,7 @@ class DenEmulatorAcceptanceTest {
     }
 
     @Test
-    fun overflowMenuListsAndRunsWorkspaceActions() {
+    fun sessionOverviewActionsReplaceOverflowMenu() {
         val workspace = "android-emulator-menu-${System.currentTimeMillis()}"
         val tabs = listOf("editor")
         var fixture: FixtureTransport? = null
@@ -629,12 +634,13 @@ class DenEmulatorAcceptanceTest {
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
 
-            composeRule.onNodeWithContentDescription("Workspace actions").performClick()
-            composeRule.onNodeWithText("Workspaces").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("Reconnect").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("Disconnect").performScrollTo().assertIsDisplayed()
-            captureDeviceScreenshot("shot-tab-menu-device.png")
-            composeRule.onNodeWithText("Disconnect").performClick()
+            composeRule.onNodeWithContentDescription("Workspace actions").assertDoesNotExist()
+            composeRule.onNodeWithContentDescription("Home").performClick()
+            awaitState { it.page == DenPage.HOME && !it.busy }
+            composeRule.onNodeWithTag("session-reconnect").assertIsDisplayed()
+            composeRule.onNodeWithTag("session-disconnect").assertIsDisplayed()
+            captureDeviceScreenshot("shot-session-overview-actions-device.png")
+            composeRule.onNodeWithTag("session-disconnect").performClick()
             awaitState { it.page == DenPage.CONNECT && !it.busy }
         } finally {
             cleanupAfterTest(fixture, workspace, tabs)
@@ -663,13 +669,14 @@ class DenEmulatorAcceptanceTest {
             val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
             val sessionsBefore = attached.tabs.map { tab -> tab.session }
 
-            composeRule.onNodeWithContentDescription("Workspace actions").performClick()
-            composeRule.onNodeWithText("Reconnect").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("Home").performClick()
+            awaitState { it.page == DenPage.HOME && !it.busy }
+            composeRule.onNodeWithTag("session-reconnect").performClick()
             val reconnecting = awaitState { it.reloading }
             assertNull(reconnecting.errorText)
             composeRule.onNodeWithTag("reconnecting-indicator").assertIsDisplayed()
             captureDeviceScreenshot("shot-reconnecting-device.png")
-            val restored = awaitState { !it.busy && it.page == DenPage.ATTACHED }
+            val restored = awaitState { !it.busy && it.page == DenPage.HOME }
             assertEquals(workspace, restored.workspace)
             assertEquals(tabs.size + 1, restored.attachedCount)
             assertEquals(sessionsBefore, restored.tabs.map { tab -> tab.session })
@@ -681,6 +688,71 @@ class DenEmulatorAcceptanceTest {
             assertEquals(namesBefore, runBlocking { readZmxNames(current) })
         } finally {
             cleanupAfterTest(fixture, workspace, tabs)
+        }
+    }
+
+    @Test
+    fun reconnectAllowsTabAddedBeforeReconnect() {
+        val workspace = "android-emulator-reconnect-add-${System.currentTimeMillis()}"
+        val initialTabs = listOf("alpha", "editor")
+        val late = "late"
+        val editorSession = "$workspace:editor"
+        val lateSession = "$workspace:$late"
+        var fixture: FixtureTransport? = null
+        try {
+            val current = runBlocking {
+                val created = newFixtureTransport(config)
+                fixture = created
+                createShellTabs(created, workspace, initialTabs)
+                created
+            }
+            runBlocking { readWorkspace(current, workspace, initialTabs.size + 1) }
+            driveConnect(config.hostKey)
+            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            clearKeyFormState()
+            viewModel.takeover(workspace)
+            awaitState { it.page == DenPage.ATTACHED && !it.busy }
+            clickTab("editor")
+            awaitState { it.selectedTab == editorSession && !it.busy }
+
+            runBlocking {
+                current.exec(
+                    ShellQuote.command(listOf("zmx", "run", lateSession, "-d", "sh")),
+                ).requireSuccess()
+                current.exec(
+                    ShellQuote.command(
+                        listOf(
+                            "zmx",
+                            "set",
+                            lateSession,
+                            "kind=tab",
+                            "workspace=$workspace",
+                            "tab=$late",
+                        ),
+                    ),
+                ).requireSuccess()
+                readWorkspace(current, workspace, initialTabs.size + 2)
+            }
+
+            viewModel.reconnect()
+            val restored = awaitState(90_000) {
+                it.page == DenPage.ATTACHED && !it.busy && !it.reloading &&
+                    it.tabs.size == initialTabs.size + 2
+            }
+            assertNull(restored.errorText)
+            assertEquals(editorSession, restored.selectedTab)
+            assertTrue(restored.tabs.any { tab -> tab.session == lateSession })
+
+            clickTab(late)
+            awaitState { it.selectedTab == lateSession && !it.busy }
+            val emulator = viewModel.terminalFor(lateSession)
+                ?: throw AssertionError("no termlib emulator for $lateSession")
+            typeText(emulator, "printf 'RECONNECT_ADD_%s\\n' OK")
+            emulator.dispatchKey(0, KEY_ENTER)
+            awaitState(30_000) { it.outputText.contains("RECONNECT_ADD_OK") }
+            captureScreenshot("shot-reconnect-added-tab.png")
+        } finally {
+            cleanupAfterTest(fixture, workspace, initialTabs + late)
         }
     }
 
@@ -1133,8 +1205,7 @@ class DenEmulatorAcceptanceTest {
                 initialDimensions.columns in 1..79,
             )
 
-            composeRule.onNodeWithContentDescription("Workspace actions").performClick()
-            composeRule.onNodeWithText("Settings").performClick()
+            viewModel.openSettings()
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
             composeRule.onNodeWithTag("terminal-theme-catppuccin").performScrollTo().performClick()
             awaitState { it.terminalTheme == TerminalTheme.CATPPUCCIN }
@@ -1224,8 +1295,7 @@ class DenEmulatorAcceptanceTest {
             val emulator = viewModel.terminalFor(workspace)
                 ?: throw AssertionError("no termlib emulator for $workspace")
 
-            composeRule.onNodeWithContentDescription("Workspace actions").performClick()
-            composeRule.onNodeWithText("Settings").performClick()
+            viewModel.openSettings()
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
             composeRule.onNodeWithTag("terminal-theme-catppuccin").performScrollTo().performClick()
             awaitState { it.terminalTheme == TerminalTheme.CATPPUCCIN }
@@ -1236,8 +1306,7 @@ class DenEmulatorAcceptanceTest {
             assertBackground(30, 30, 46)
             captureScreenshot("shot-terminal-mode-custom.png")
 
-            composeRule.onNodeWithContentDescription("Workspace actions").performClick()
-            composeRule.onNodeWithText("Settings").performClick()
+            viewModel.openSettings()
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
             composeRule.onNodeWithTag("terminal-theme-mode-light").performScrollTo().performClick()
             awaitState {
@@ -1254,8 +1323,7 @@ class DenEmulatorAcceptanceTest {
             assertBackground(250, 250, 251)
             captureScreenshot("shot-terminal-mode-light.png")
 
-            composeRule.onNodeWithContentDescription("Workspace actions").performClick()
-            composeRule.onNodeWithText("Settings").performClick()
+            viewModel.openSettings()
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
             composeRule.onNodeWithTag("terminal-theme-mode-dark").performScrollTo().performClick()
             awaitState {
@@ -1268,8 +1336,7 @@ class DenEmulatorAcceptanceTest {
             assertBackground(30, 30, 46)
             captureScreenshot("shot-terminal-mode-dark.png")
 
-            composeRule.onNodeWithContentDescription("Workspace actions").performClick()
-            composeRule.onNodeWithText("Settings").performClick()
+            viewModel.openSettings()
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
             composeRule.onNodeWithTag("terminal-theme-mode-system").performScrollTo().performClick()
             awaitState { it.terminalThemeMode == TerminalThemeMode.SYSTEM }
@@ -1363,8 +1430,7 @@ class DenEmulatorAcceptanceTest {
             val systemTerminal = composeRule.onRoot().captureToImage().asAndroidBitmap()
             saveScreenshot(systemTerminal, "shot-terminal-font-system.png")
 
-            composeRule.onNodeWithContentDescription("Workspace actions").performClick()
-            composeRule.onNodeWithText("Settings").performClick()
+            viewModel.openSettings()
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
             composeRule.onNodeWithText("JetBrains Mono NF").performScrollTo().performClick()
             awaitState { it.terminalFont == TerminalFont.JETBRAINS_MONO_NERD }
@@ -1534,8 +1600,7 @@ class DenEmulatorAcceptanceTest {
             val emulator = viewModel.terminalFor(workspace)
                 ?: throw AssertionError("no termlib emulator for $workspace")
 
-            composeRule.onNodeWithContentDescription("Workspace actions").performClick()
-            composeRule.onNodeWithText("Settings").performClick()
+            viewModel.openSettings()
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
             composeRule.onNodeWithTag("extra-key-visible-ESC")
                 .performScrollTo()
@@ -1580,8 +1645,7 @@ class DenEmulatorAcceptanceTest {
             awaitState(30_000) { it.outputText.contains("LAYOUT_PASS_END") }
             captureDeviceScreenshot("shot-extra-keys-layout.png")
 
-            composeRule.onNodeWithContentDescription("Workspace actions").performClick()
-            composeRule.onNodeWithText("Settings").performClick()
+            viewModel.openSettings()
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
             composeRule.onNodeWithTag("extra-keys-enabled").performScrollTo().performClick()
             awaitState { !it.extraKeys.enabled }
@@ -2051,7 +2115,7 @@ class DenEmulatorAcceptanceTest {
     }
 
     @Test
-    fun menuWorkspacesKeepsSessionAndRefreshListsNewWorkspace() {
+    fun connectNavigationRefreshesAndSwitchesWorkspace() {
         val suffix = System.currentTimeMillis()
         val workspace = "android-emulator-back-$suffix"
         val refreshWorkspace = "android-emulator-refresh-$suffix"
@@ -2072,9 +2136,13 @@ class DenEmulatorAcceptanceTest {
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
 
-            composeRule.onNodeWithContentDescription("Workspace actions").performClick()
-            composeRule.onNodeWithText("Workspaces").performClick()
+            composeRule.onNodeWithContentDescription("Home").performClick()
+            awaitState { it.page == DenPage.HOME && !it.busy }
+            composeRule.onNodeWithTag("nav-home").assertIsSelected()
+            composeRule.onNodeWithTag("nav-connect").performClick()
             val listed = awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            composeRule.onNodeWithTag("nav-connect").assertIsSelected()
+            composeRule.onNodeWithTag("nav-home").assertIsNotSelected()
             assertNull(listed.listError)
             assertTrue(listed.workspaces.none { row -> row.name == refreshWorkspace })
             assertEquals(
@@ -2101,14 +2169,85 @@ class DenEmulatorAcceptanceTest {
             val names = runBlocking { readZmxNames(current) }
             assertTrue(names.contains(workspace))
             assertTrue(names.contains(refreshWorkspace))
+
+            composeRule.onNodeWithTag("workspace-takeover-$refreshWorkspace")
+                .performScrollTo()
+                .performClick()
+            val switched = awaitState {
+                it.page == DenPage.ATTACHED && it.workspace == refreshWorkspace && !it.busy
+            }
+            assertEquals(refreshWorkspace, switched.selectedTab)
+            val remaining = runBlocking { readZmxNames(current) }
+            assertTrue(remaining.contains(workspace))
+            assertTrue(remaining.contains(refreshWorkspace))
         } finally {
             cleanupAfterTest(fixture, workspace, tabs, refreshWorkspace)
         }
     }
 
     @Test
-    fun tabOverviewSelectsTabDismissesAndRoutesInput() {
-        val workspace = "android-emulator-overview-${System.currentTimeMillis()}"
+    fun tabBarToggleHidesAndShowsSessionTabs() {
+        val workspace = "android-emulator-tab-toggle-${System.currentTimeMillis()}"
+        val tabs = listOf("neovim", "shell", "vibe")
+        var fixture: FixtureTransport? = null
+        try {
+            val current = runBlocking {
+                val created = newFixtureTransport(config)
+                fixture = created
+                createShellTabs(created, workspace, tabs)
+                created
+            }
+            runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
+
+            driveConnect(config.hostKey)
+            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            clearKeyFormState()
+            viewModel.takeover(workspace)
+            val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
+            assertEquals(tabs.size + 1, attached.tabs.size)
+            val tabNodes = composeRule.onAllNodesWithTag("attached-tab")
+            assertEquals(tabs.size + 1, tabNodes.fetchSemanticsNodes().size)
+            val tabWidths = attached.tabs.indices.map { index ->
+                tabNodes[index].getUnclippedBoundsInRoot().let { bounds ->
+                    bounds.right.value - bounds.left.value
+                }
+            }
+            assertTrue(
+                "tab widths=$tabWidths",
+                tabWidths.zipWithNext().all { abs(it.first - it.second) <= 1f },
+            )
+            composeRule.onNodeWithTag("attached-tab-row").assertIsDisplayed()
+            captureScreenshot("shot-tab-bar-shown.png")
+
+            composeRule.onNodeWithContentDescription("Hide tab bar").performClick()
+            composeRule.onNodeWithTag("attached-tab-row").assertDoesNotExist()
+            composeRule.onNodeWithTag("terminal-view").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Show tab bar").assertIsDisplayed()
+            captureScreenshot("shot-tab-bar-hidden.png")
+
+            val emulator = viewModel.terminalFor(attached.selectedTab)
+                ?: throw AssertionError("no terminal emulator for ${attached.selectedTab}")
+            typeText(emulator, "printf 'TAB_TOGGLE_%s\\n' OK")
+            emulator.dispatchKey(0, KEY_ENTER)
+            awaitState(30_000) { it.outputText.contains("TAB_TOGGLE_OK") }
+
+            composeRule.onNodeWithContentDescription("Show tab bar").performClick()
+            composeRule.onNodeWithTag("attached-tab-row").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Hide tab bar").assertIsDisplayed()
+            assertEquals(attached.selectedTab, viewModel.state.value.selectedTab)
+            assertEquals(
+                attached.tabs.map { tab -> tab.session },
+                viewModel.state.value.tabs.map { tab -> tab.session },
+            )
+            captureScreenshot("shot-tab-bar-restored.png")
+        } finally {
+            cleanupAfterTest(fixture, workspace, tabs)
+        }
+    }
+
+    @Test
+    fun homeSelectsTabAndRoutesInput() {
+        val workspace = "android-emulator-home-${System.currentTimeMillis()}"
         val tabs = listOf("editor")
         val editorSession = "$workspace:editor"
         var fixture: FixtureTransport? = null
@@ -2131,48 +2270,46 @@ class DenEmulatorAcceptanceTest {
             clickTab(rootTitle)
             awaitState { it.selectedTab == workspace && !it.busy }
 
-            composeRule.onNodeWithContentDescription("Tab overview").performClick()
-            composeRule.onNodeWithText("Tabs").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Tab overview").assertDoesNotExist()
+            composeRule.onNodeWithContentDescription("Home").performClick()
+            awaitState { it.page == DenPage.HOME && !it.busy }
+            composeRule.onNodeWithText("Live sessions").assertIsDisplayed()
+            composeRule.onNodeWithTag("session-preview-$workspace").performScrollTo()
             composeRule.onNodeWithContentDescription("Selected").assertIsDisplayed()
 
-            composeRule.onNodeWithContentDescription("Open tab $editorTitle").performClick()
-            awaitState { it.selectedTab == editorSession && !it.busy }
+            composeRule.onNodeWithContentDescription("Open tab $editorTitle")
+                .performScrollTo()
+                .performClick()
+            awaitState {
+                it.page == DenPage.ATTACHED && it.selectedTab == editorSession && !it.busy
+            }
             composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("Tabs", useUnmergedTree = true)
+                composeRule.onAllNodesWithText("Live sessions", useUnmergedTree = true)
                     .fetchSemanticsNodes()
                     .isEmpty()
             }
             val emulator = viewModel.terminalFor(editorSession)
                 ?: throw AssertionError("no termlib emulator for $editorSession")
-            typeText(emulator, "printf 'OVERVIEW_%s\\n' OK")
+            typeText(emulator, "printf 'HOME_%s\\n' OK")
             emulator.dispatchKey(0, KEY_ENTER)
-            awaitState(30_000) { it.outputText.contains("OVERVIEW_OK") }
-            captureScreenshot("shot-tab-overview-selected.png")
+            awaitState(30_000) { it.outputText.contains("HOME_OK") }
+            captureScreenshot("shot-home-selected.png")
 
-            composeRule.onNodeWithContentDescription("Tab overview").performClick()
-            composeRule.onNodeWithText("Tabs").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Home").performClick()
+            awaitState { it.page == DenPage.HOME && !it.busy }
             awaitImeHidden()
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("Tabs", useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .isEmpty()
-            }
             assertEquals(editorSession, viewModel.state.value.selectedTab)
-
-            composeRule.onNodeWithContentDescription("Tab overview").performClick()
-            composeRule.onNodeWithText("Tabs").assertIsDisplayed()
-            captureDeviceScreenshot("shot-tab-overview-device.png")
+            captureDeviceScreenshot("shot-home-device.png")
             val preview = composeRule.onNodeWithTag("session-preview-$editorSession")
                 .performScrollTo()
             preview.assertIsDisplayed()
             val previewBounds = preview.fetchSemanticsNode().boundsInRoot
             assertTrue(
-                "Tab preview was behind the navigation bar: $previewBounds",
+                "Session preview was behind the navigation bar: $previewBounds",
                 previewBounds.bottom <= composeRule.activity.window.decorView.height -
                     currentNavigationBottom(),
             )
-            captureDeviceScreenshot("shot-tab-overview-insets-device.png")
+            captureDeviceScreenshot("shot-home-insets-device.png")
         } finally {
             cleanupAfterTest(fixture, workspace, tabs)
         }
