@@ -53,7 +53,6 @@ internal fun SensitiveTextField(
             factory = { context ->
                 SecureEditText(context, multiline).apply {
                     id = inputId
-                    // View restoration must not push stale secure text into a fresh ViewModel.
                     isSaveEnabled = false
                     contentDescription = label
                     doAfterTextChanged { editable ->
@@ -103,7 +102,7 @@ private class SecureEditText(
 
     init {
         background = outline
-        outline.cornerRadius = dp(4).toFloat()
+        outline.cornerRadius = dp(16).toFloat()
         outline.setColor(Color.TRANSPARENT)
         setPadding(dp(16), dp(12), dp(16), dp(12))
         gravity = if (multilineInput) {

@@ -168,8 +168,8 @@ class ConnectFormValidatorTest {
     }
 
     @Test
-    fun keyguardAuthWithoutHostKeyIsValid() {
-        val entry = de.pandale.den.android.ssh.KeyguardKeyEntry(
+    fun sshKeyAuthWithoutHostKeyIsValid() {
+        val entry = de.pandale.den.android.ssh.SshKeyEntry(
             keyId = "key-1",
             description = "okc key",
             publicKeyType = "ssh-ed25519",
@@ -178,12 +178,12 @@ class ConnectFormValidatorTest {
         val input = validInput(
             privateKey = "",
             hostKey = "",
-            authMethod = ConnectAuthMethod.KEYGUARD,
-        ).copy(keyguardEntry = entry)
+            authMethod = ConnectAuthMethod.SSH_KEY_APP,
+        ).copy(sshKeyEntry = entry)
 
         val config = configOf(ConnectFormValidator.validate(input))
 
-        assertEquals(entry, config.keyguardEntry)
+        assertEquals(entry, config.sshKeyEntry)
         assertNull(config.hostKey)
         assertNull(config.password)
     }

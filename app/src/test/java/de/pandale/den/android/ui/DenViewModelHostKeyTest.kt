@@ -11,7 +11,7 @@ import de.pandale.den.android.core.SessionIdentity
 import de.pandale.den.android.ssh.DenHostKeyStore
 import de.pandale.den.android.ssh.DenSshConfig
 import de.pandale.den.android.ssh.InMemoryDenHostKeyStore
-import de.pandale.den.android.ssh.KeyguardKeyEntry
+import de.pandale.den.android.ssh.SshKeyEntry
 import de.pandale.den.android.ssh.OpenSshPublicKey
 import de.pandale.den.android.ssh.SshHostKeyUnknownException
 import de.pandale.den.android.ssh.SshTransportException
@@ -257,7 +257,7 @@ class DenViewModelHostKeyTest {
     }
 
     @Test
-    fun keyguardAuthPromptsForUnknownHostKey() = runBlocking {
+    fun sshKeyAuthPromptsForUnknownHostKey() = runBlocking {
         val presented = OpenSshPublicKey.parse(KEY_LINE)
         val hostKeys = InMemoryDenHostKeyStore()
         val configs = Collections.synchronizedList(mutableListOf<DenSshConfig>())
@@ -273,8 +273,8 @@ class DenViewModelHostKeyTest {
             target.onHostChange(HOST)
             target.onPortChange(PORT.toString())
             target.onUsernameChange("panda")
-            target.putKeyguardEntry(
-                KeyguardKeyEntry(
+            target.putSshKeyEntry(
+                SshKeyEntry(
                     keyId = "key-1",
                     description = "okc key",
                     publicKeyType = "ssh-ed25519",
@@ -286,7 +286,7 @@ class DenViewModelHostKeyTest {
 
             assertEquals(FINGERPRINT, target.state.value.hostKeyPrompt?.fingerprint)
             assertNull(configs.single().hostKey)
-            assertEquals(ConnectAuthMethod.KEYGUARD, target.state.value.form.authMethod)
+            assertEquals(ConnectAuthMethod.SSH_KEY_APP, target.state.value.form.authMethod)
 
             target.acknowledgeHostKey()
             awaitUntil { target.state.value.connectError == "stop" && !target.state.value.busy }

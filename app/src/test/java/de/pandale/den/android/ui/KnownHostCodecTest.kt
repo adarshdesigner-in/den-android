@@ -25,6 +25,19 @@ class KnownHostCodecTest {
     }
 
     @Test
+    fun roundTripsSshKeyAppAuth() {
+        val keyApp = entry.copy(authMethod = ConnectAuthMethod.SSH_KEY_APP)
+        assertEquals(keyApp, KnownHostCodec.decode(KnownHostCodec.encode(keyApp)))
+    }
+
+    @Test
+    fun decodesLegacySshKeyAppAuth() {
+        val current = entry.copy(authMethod = ConnectAuthMethod.SSH_KEY_APP)
+        val legacy = KnownHostCodec.encode(current).replace("\"SSH_KEY_APP\"", "\"KEYGUARD\"")
+        assertEquals(current, KnownHostCodec.decode(legacy))
+    }
+
+    @Test
     fun rejectsCorruptEntries() {
         val corrupt = listOf(
             "",

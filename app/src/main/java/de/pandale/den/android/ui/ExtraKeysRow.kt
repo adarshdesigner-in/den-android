@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,6 +18,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,8 +42,8 @@ fun ExtraKeysRow(viewModel: DenViewModel) {
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(start = 4.dp, end = 4.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(start = 8.dp, end = 8.dp)
             .testTag(EXTRA_KEYS_ROW_TAG),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -121,12 +123,13 @@ private fun KeyCap(
 ) {
     Box(
         modifier = Modifier
-            .defaultMinSize(minHeight = 36.dp)
+            .defaultMinSize(minHeight = 40.dp)
             .testTag("extra-key-$label")
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
+            .clip(RoundedCornerShape(12.dp))
             .background(containerColor)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,

@@ -17,6 +17,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import de.pandale.den.android.ui.ConnectAuthMethod
@@ -24,6 +26,7 @@ import de.pandale.den.android.ui.ConnectField
 import de.pandale.den.android.ui.ConnectFieldError
 import de.pandale.den.android.ui.ConnectFormState
 import java.io.File
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -54,8 +57,7 @@ class DenPasswordFormAcceptanceTest {
         composeRule.onNodeWithText("SSH password", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText("Connect", useUnmergedTree = true)
-            .performScrollTo()
+        composeRule.onNodeWithTag("connect-button")
             .performClick()
 
         val deadline = System.currentTimeMillis() + 10_000
@@ -83,6 +85,11 @@ class DenPasswordFormAcceptanceTest {
         composeRule.activity.viewModel.onAuthMethodChange(ConnectAuthMethod.PASSWORD)
         composeRule.waitForIdle()
         assertSecureKeyboard("SSH password", password = true, multiline = false)
+        awaitConnectImeLayout()
+        captureFullScreen("den-secure-password.png")
+        composeRule.onNodeWithTag("connect-button").assertIsDisplayed()
+        composeRule.onNodeWithText("Connect to a den host").assertIsDisplayed()
+        captureScreenshot("shot-connect-ime.png")
     }
 
     @Test
@@ -127,7 +134,7 @@ class DenPasswordFormAcceptanceTest {
 
     private fun assertSecureKeyboard(label: String, password: Boolean, multiline: Boolean) {
         focusSensitiveField(label)
-        Thread.sleep(750)
+        awaitImeStable()
         val editor = currentEditorInfo()
         val inputType = editor.inputType
         val inputId = when (label) {
@@ -179,9 +186,41 @@ class DenPasswordFormAcceptanceTest {
     }
 
     private fun captureFullScreen(name: String) {
-        InstrumentationRegistry.getInstrumentation().uiAutomation
-            .executeShellCommand("screencap -p /data/local/tmp/$name")
-            .close()
+        val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        saveScreenshot(image, name)
+    }
+
+    private fun awaitConnectImeLayout() {
+        composeRule.waitUntil(15_000) {
+            val decor = composeRule.activity.window.decorView
+            val insets = ViewCompat.getRootWindowInsets(decor)
+            val imeBottom = insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+            val bottomBarBottom = composeRule.onNodeWithTag("bottom-navigation")
+                .fetchSemanticsNode().boundsInRoot.bottom
+            imeBottom > 0 && abs(bottomBarBottom - (decor.height - imeBottom)) <= 2
+        }
+        Thread.sleep(300)
+        composeRule.waitForIdle()
+    }
+
+    private fun awaitImeStable() {
+        val deadline = System.currentTimeMillis() + 15_000
+        var previousBottom = -1
+        var changedAt = System.currentTimeMillis()
+        while (System.currentTimeMillis() < deadline) {
+            val insets = ViewCompat.getRootWindowInsets(composeRule.activity.window.decorView)
+            val bottom = insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+            val now = System.currentTimeMillis()
+            if (bottom != previousBottom) {
+                previousBottom = bottom
+                changedAt = now
+            }
+            if (bottom > 0 && now - changedAt >= 500) {
+                return
+            }
+            Thread.sleep(50)
+        }
+        throw AssertionError("IME did not stabilize")
     }
 
     private fun focusSensitiveField(label: String) {
@@ -256,7 +295,10 @@ class DenPasswordFormAcceptanceTest {
     )
 
     private fun captureScreenshot(name: String) {
-        val image = composeRule.onRoot().captureToImage().asAndroidBitmap()
+        saveScreenshot(composeRule.onRoot().captureToImage().asAndroidBitmap(), name)
+    }
+
+    private fun saveScreenshot(image: Bitmap, name: String) {
         val directory = File(externalFilesDir(), "den-e2e-evidence")
         if (!directory.isDirectory && !directory.mkdirs()) {
             throw IllegalStateException("cannot create evidence dir: ${directory.absolutePath}")

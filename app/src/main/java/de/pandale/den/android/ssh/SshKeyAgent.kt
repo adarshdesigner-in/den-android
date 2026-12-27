@@ -36,15 +36,15 @@ private const val EXTRA_PENDING_INTENT = "intent"
 const val HASH_ALGORITHM_SHA256 = 2
 const val HASH_ALGORITHM_SHA512 = 4
 
-data class KeyguardKey(
+data class SshKey(
     val keyId: String,
     val description: String,
     val sshPublicKey: String,
 )
 
-class KeyguardException(message: String) : Exception(message)
+class SshKeyException(message: String) : Exception(message)
 
-class KeyguardUserInteractionRequired(
+class SshKeyUserInteractionRequired(
     val pendingIntent: android.app.PendingIntent,
 ) : Exception("User interaction required")
 
@@ -101,12 +101,12 @@ internal fun resolveProvider(
     }
 }
 
-class KeyguardAgent(
+class SshKeyAgent(
     private val context: Context,
     private val resolver: SshProviderResolver = AndroidSshProviderResolver(context),
 ) {
     private var service: ISshAuthenticationService? = null
-    private val connectionDeferred = CompletableDeferred<Unit>()
+    private var connectionDeferred = CompletableDeferred<Unit>()
     private var bound = false
 
     var boundProvider: SshKeyProvider? = null
@@ -119,7 +119,10 @@ class KeyguardAgent(
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
-            service = null
+            connectionDeferred.completeExceptionally(
+                SshKeyException("SSH key app service disconnected"),
+            )
+            unbind()
         }
     }
 
@@ -130,11 +133,15 @@ class KeyguardAgent(
     fun listProviders(): List<SshKeyProvider> = resolver.resolve()
 
     suspend fun bind(requestedPackage: String? = null) {
-        if (bound) return
+        if (service != null) return
+        if (bound) {
+            connectionDeferred.await()
+            return
+        }
         when (val resolution = resolveProvider(resolver.resolve(), requestedPackage)) {
             is ProviderResolution.None ->
-                throw KeyguardException(
-                    "No SSH key app found. Install Keyguard (Bitwarden client) or OpenKeychain.",
+                throw SshKeyException(
+                    "No SSH key app found. Install OpenKeychain or another app that provides SSH keys.",
                 )
             is ProviderResolution.Choose -> throw ProviderChoiceRequired(resolution.providers)
             is ProviderResolution.Use -> bindTo(resolution.provider)
@@ -144,26 +151,36 @@ class KeyguardAgent(
     private suspend fun bindTo(provider: SshKeyProvider) = withContext(Dispatchers.Main) {
         val intent = Intent(SERVICE_INTENT)
         intent.setClassName(provider.packageName, provider.serviceName)
+        connectionDeferred = CompletableDeferred()
         val success = context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
         if (!success) {
-            throw KeyguardException("Could not bind to ${provider.label}")
+            throw SshKeyException("Could not bind to ${provider.label}")
         }
         bound = true
         boundProvider = provider
-        connectionDeferred.await()
-    }
-
-    fun unbind() {
-        if (bound) {
-            context.unbindService(serviceConnection)
-            bound = false
-            service = null
-            boundProvider = null
+        try {
+            connectionDeferred.await()
+        } catch (error: Throwable) {
+            unbind()
+            throw error
         }
     }
 
+    fun unbind() {
+        if (!bound) return
+        connectionDeferred.completeExceptionally(SshKeyException("SSH key app service unbound"))
+        try {
+            context.unbindService(serviceConnection)
+        } catch (_: IllegalArgumentException) {
+        }
+        bound = false
+        service = null
+        boundProvider = null
+        connectionDeferred = CompletableDeferred()
+    }
+
     private suspend fun execute(request: Intent): Intent = withContext(Dispatchers.IO) {
-        val svc = service ?: throw KeyguardException("Service not bound")
+        val svc = service ?: throw SshKeyException("Service not bound")
         request.putExtra(EXTRA_API_VERSION, API_VERSION)
         val result = svc.execute(request)
         result.setExtrasClassLoader(context.classLoader)
@@ -179,11 +196,11 @@ class KeyguardAgent(
                 } else {
                     @Suppress("DEPRECATION")
                     result.getParcelableExtra(EXTRA_PENDING_INTENT)
-                } ?: throw KeyguardException("User interaction required but no pending intent")
-                throw KeyguardUserInteractionRequired(pendingIntent)
+                } ?: throw SshKeyException("User interaction required but no pending intent")
+                throw SshKeyUserInteractionRequired(pendingIntent)
             }
             else -> {
-                throw KeyguardException("Keyguard error: ${readErrorMessage(result)}")
+                throw SshKeyException("SSH key app error: ${readErrorMessage(result)}")
             }
         }
     }
@@ -211,7 +228,7 @@ class KeyguardAgent(
         val result = execute(request)
         checkResult(result)
         val keyId = result.getStringExtra(EXTRA_KEY_ID)
-            ?: throw KeyguardException("No key ID returned")
+            ?: throw SshKeyException("No key ID returned")
         val description = result.getStringExtra(EXTRA_KEY_DESCRIPTION) ?: ""
         return keyId to description
     }
@@ -222,7 +239,7 @@ class KeyguardAgent(
         val result = execute(request)
         checkResult(result)
         return result.getStringExtra(EXTRA_SSH_PUBLIC_KEY)
-            ?: throw KeyguardException("No public key returned")
+            ?: throw SshKeyException("No public key returned")
     }
 
     suspend fun sign(keyId: String, challenge: ByteArray, hashAlgorithm: Int = HASH_ALGORITHM_SHA256): ByteArray {
@@ -233,6 +250,6 @@ class KeyguardAgent(
         val result = execute(request)
         checkResult(result)
         return result.getByteArrayExtra(EXTRA_SIGNATURE)
-            ?: throw KeyguardException("No signature returned")
+            ?: throw SshKeyException("No signature returned")
     }
 }

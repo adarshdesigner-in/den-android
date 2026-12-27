@@ -47,6 +47,7 @@ object KnownHostCodec {
             val authMethod = when ((row["auth"] as? JsonPrimitive)?.content) {
                 ConnectAuthMethod.PRIVATE_KEY.name -> ConnectAuthMethod.PRIVATE_KEY
                 ConnectAuthMethod.PASSWORD.name -> ConnectAuthMethod.PASSWORD
+                ConnectAuthMethod.SSH_KEY_APP.name, "KEYGUARD" -> ConnectAuthMethod.SSH_KEY_APP
                 else -> return null
             }
             val hostKey = (row["hostKey"] as? JsonPrimitive)?.content.orEmpty()

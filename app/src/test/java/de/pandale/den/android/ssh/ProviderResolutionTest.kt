@@ -6,12 +6,12 @@ import org.junit.Test
 
 class ProviderResolutionTest {
     private val openKeychain = SshKeyProvider("org.sufficientlysecure.keychain", ".remote.SshAuthenticationService", "OpenKeychain")
-    private val keyguard = SshKeyProvider("com.artemchep.keyguard", ".SshAgentService", "Keyguard")
+    private val sshKey = SshKeyProvider("com.example.sshkeys", ".SshAgentService", "SSH key app")
 
     @Test
     fun noProvidersMeansNone() {
         assertEquals(ProviderResolution.None, resolveProvider(emptyList(), null))
-        assertEquals(ProviderResolution.None, resolveProvider(emptyList(), "com.artemchep.keyguard"))
+        assertEquals(ProviderResolution.None, resolveProvider(emptyList(), "com.example.sshkeys"))
     }
 
     @Test
@@ -22,28 +22,28 @@ class ProviderResolutionTest {
 
     @Test
     fun multipleProvidersRequireAChoice() {
-        val resolution = resolveProvider(listOf(openKeychain, keyguard), null)
+        val resolution = resolveProvider(listOf(openKeychain, sshKey), null)
         assertEquals(
-            ProviderResolution.Choose(listOf(openKeychain, keyguard)),
+            ProviderResolution.Choose(listOf(openKeychain, sshKey)),
             resolution,
         )
     }
 
     @Test
     fun requestedPackagePicksThatProvider() {
-        val resolution = resolveProvider(listOf(openKeychain, keyguard), "com.artemchep.keyguard")
-        assertEquals(ProviderResolution.Use(keyguard), resolution)
+        val resolution = resolveProvider(listOf(openKeychain, sshKey), "com.example.sshkeys")
+        assertEquals(ProviderResolution.Use(sshKey), resolution)
     }
 
     @Test
     fun requestedPackageWinsEvenWithOneProvider() {
-        val resolution = resolveProvider(listOf(keyguard), "com.artemchep.keyguard")
-        assertEquals(ProviderResolution.Use(keyguard), resolution)
+        val resolution = resolveProvider(listOf(sshKey), "com.example.sshkeys")
+        assertEquals(ProviderResolution.Use(sshKey), resolution)
     }
 
     @Test
     fun unknownRequestedPackageFallsBackToChoice() {
-        val resolution = resolveProvider(listOf(openKeychain, keyguard), "com.example.gone")
+        val resolution = resolveProvider(listOf(openKeychain, sshKey), "com.example.gone")
         assertTrue(resolution is ProviderResolution.Choose)
     }
 
@@ -55,7 +55,7 @@ class ProviderResolutionTest {
 
     @Test
     fun emptyRequestedPackageBehavesAsNoRequest() {
-        val resolution = resolveProvider(listOf(openKeychain, keyguard), "")
+        val resolution = resolveProvider(listOf(openKeychain, sshKey), "")
         assertTrue(resolution is ProviderResolution.Choose)
     }
 }

@@ -10,13 +10,14 @@ import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
-import de.pandale.den.android.ssh.KeyguardAgent
-import de.pandale.den.android.ssh.KeyguardKeyStore
+import de.pandale.den.android.ssh.SshKeyAgent
+import de.pandale.den.android.ssh.SshKeyStore
 import de.pandale.den.android.ssh.SharedPreferencesDenHostKeyStore
 import de.pandale.den.android.ui.AndroidClipboardPort
 import de.pandale.den.android.ui.ConnectFormResult
 import de.pandale.den.android.ui.ConnectFormValidator
 import de.pandale.den.android.ui.DenAppTheme
+import de.pandale.den.android.ui.DenPage
 import de.pandale.den.android.ui.DenScreen
 import de.pandale.den.android.ui.DenViewModel
 import de.pandale.den.android.ui.DenViewModelFactory
@@ -35,33 +36,34 @@ class MainActivity : ComponentActivity() {
             themeStore = SharedPreferencesThemeStore(applicationContext),
             reconnectStore = reconnectStore,
             clipboardPort = AndroidClipboardPort(applicationContext),
-            keyguardAgent = KeyguardAgent(applicationContext),
-            keyguardKeyStore = KeyguardKeyStore(applicationContext),
+            sshKeyAgent = SshKeyAgent(applicationContext),
+            sshKeyStore = SshKeyStore(applicationContext),
+            initialPage = DenPage.HOME,
         )
         ViewModelProvider(this, factory)[DenViewModel::class.java]
     }
 
-    private val keyguardLauncher = registerForActivityResult(
+    private val sshKeyLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result: ActivityResult ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val data = result.data
-            val keyId = try {
-                data?.setExtrasClassLoader(classLoader)
-                data?.getStringExtra("key_id")
-            } catch (error: RuntimeException) {
-                viewModel.onKeyguardResultUnreadable(error.message ?: "unknown error")
-                null
-            }
-            val description = try {
-                data?.getStringExtra("key_description") ?: ""
-            } catch (error: RuntimeException) {
-                ""
-            }
-            if (keyId != null) {
-                viewModel.onKeyguardKeySelected(keyId, description)
-            }
+        val data = result.data
+        val keyId = try {
+            data?.setExtrasClassLoader(classLoader)
+            data?.getStringExtra("key_id")
+        } catch (error: RuntimeException) {
+            viewModel.onSshKeyResultUnreadable(error.message ?: "unknown error")
+            null
         }
+        val description = try {
+            data?.getStringExtra("key_description") ?: ""
+        } catch (error: RuntimeException) {
+            ""
+        }
+        viewModel.onSshKeyActivityResult(
+            result.resultCode == Activity.RESULT_OK,
+            keyId,
+            description,
+        )
     }
 
     private lateinit var reconnectLauncher: ReconnectLaunchController
@@ -82,13 +84,13 @@ class MainActivity : ComponentActivity() {
         }
         reconnectLauncher.onCreate()
         lifecycleScope.launch {
-            viewModel.keyguardInteraction.collect { pendingIntent ->
+            viewModel.sshKeyInteraction.collect { pendingIntent ->
                 try {
-                    keyguardLauncher.launch(
+                    sshKeyLauncher.launch(
                         androidx.activity.result.IntentSenderRequest.Builder(pendingIntent).build(),
                     )
                 } catch (error: IntentSender.SendIntentException) {
-                    // PendingIntent is no longer valid
+                    viewModel.onSshKeyResultUnreadable(error.message ?: "unknown error")
                 }
             }
         }

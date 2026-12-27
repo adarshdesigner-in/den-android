@@ -6,15 +6,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-class KeyguardAuthHandlerTest {
-    private val entry = KeyguardKeyEntry(
+class SshKeyAuthHandlerTest {
+    private val entry = SshKeyEntry(
         keyId = "key-1",
         description = "okc key",
         publicKeyType = "ssh-ed25519",
         publicKeyBlob = byteArrayOf(1, 2, 3, 4),
     )
 
-    private class RecordingSigner(var result: ByteArray = byteArrayOf(9, 9)) : KeyguardSigner {
+    private class RecordingSigner(var result: ByteArray = byteArrayOf(9, 9)) : SshKeySigner {
         val calls = mutableListOf<Pair<String, ByteArray>>()
 
         override suspend fun sign(keyId: String, data: ByteArray): ByteArray {
@@ -25,7 +25,7 @@ class KeyguardAuthHandlerTest {
 
     @Test
     fun offersTheSelectedKey() = runBlocking {
-        val handler = KeyguardAuthHandler(RecordingSigner(), entry)
+        val handler = SshKeyAuthHandler(RecordingSigner(), entry)
 
         val keys = handler.onPublicKeysNeeded()
 
@@ -37,7 +37,7 @@ class KeyguardAuthHandlerTest {
     @Test
     fun signsThroughTheSignerForTheSelectedKey() = runBlocking {
         val signer = RecordingSigner()
-        val handler = KeyguardAuthHandler(signer, entry)
+        val handler = SshKeyAuthHandler(signer, entry)
         val challenge = byteArrayOf(5, 6, 7)
 
         val signature = handler.onSignatureRequest(
@@ -54,15 +54,15 @@ class KeyguardAuthHandlerTest {
     @Test
     fun rejectsSignatureRequestsForUnknownKeys() = runBlocking {
         val signer = RecordingSigner()
-        val handler = KeyguardAuthHandler(signer, entry)
+        val handler = SshKeyAuthHandler(signer, entry)
 
         try {
             handler.onSignatureRequest(
                 org.connectbot.sshlib.AuthPublicKey("ssh-ed25519", byteArrayOf(7, 7, 7)),
                 byteArrayOf(1),
             )
-            fail("expected KeyguardException")
-        } catch (error: KeyguardException) {
+            fail("expected SshKeyException")
+        } catch (error: SshKeyException) {
             assertEquals("Signature requested for unknown key", error.message)
         }
         assertTrue(signer.calls.isEmpty())
@@ -70,19 +70,19 @@ class KeyguardAuthHandlerTest {
 
     @Test
     fun passwordFallbackBeforeSigningReportsKeyRejection() = runBlocking {
-        val handler = KeyguardAuthHandler(RecordingSigner(), entry)
+        val handler = SshKeyAuthHandler(RecordingSigner(), entry)
 
         try {
             handler.onPasswordNeeded()
-            fail("expected KeyguardException")
-        } catch (error: KeyguardException) {
+            fail("expected SshKeyException")
+        } catch (error: SshKeyException) {
             assertTrue(error.message!!.contains("did not accept the public key 'okc key'"))
         }
     }
 
     @Test
     fun passwordFallbackAfterSigningReportsSignatureRejection() = runBlocking {
-        val handler = KeyguardAuthHandler(RecordingSigner(), entry)
+        val handler = SshKeyAuthHandler(RecordingSigner(), entry)
         handler.onSignatureRequest(
             org.connectbot.sshlib.AuthPublicKey(entry.publicKeyType, entry.publicKeyBlob),
             byteArrayOf(1),
@@ -90,15 +90,15 @@ class KeyguardAuthHandlerTest {
 
         try {
             handler.onPasswordNeeded()
-            fail("expected KeyguardException")
-        } catch (error: KeyguardException) {
+            fail("expected SshKeyException")
+        } catch (error: SshKeyException) {
             assertTrue(error.message!!.contains("rejected the signed publickey request for key 'okc key'"))
         }
     }
 
     @Test
     fun keyboardInteractiveFallbackReportsTheSameRejection() = runBlocking {
-        val handler = KeyguardAuthHandler(RecordingSigner(), entry)
+        val handler = SshKeyAuthHandler(RecordingSigner(), entry)
         handler.onSignatureRequest(
             org.connectbot.sshlib.AuthPublicKey(entry.publicKeyType, entry.publicKeyBlob),
             byteArrayOf(1),
@@ -106,8 +106,8 @@ class KeyguardAuthHandlerTest {
 
         try {
             handler.onKeyboardInteractivePrompt("", "", emptyList())
-            fail("expected KeyguardException")
-        } catch (error: KeyguardException) {
+            fail("expected SshKeyException")
+        } catch (error: SshKeyException) {
             assertTrue(error.message!!.contains("rejected the signed publickey request"))
         }
     }
@@ -115,12 +115,12 @@ class KeyguardAuthHandlerTest {
     @Test
     fun fallsBackToKeyIdWhenDescriptionIsEmpty() = runBlocking {
         val anonymous = entry.copy(description = "")
-        val handler = KeyguardAuthHandler(RecordingSigner(), anonymous)
+        val handler = SshKeyAuthHandler(RecordingSigner(), anonymous)
 
         try {
             handler.onPasswordNeeded()
-            fail("expected KeyguardException")
-        } catch (error: KeyguardException) {
+            fail("expected SshKeyException")
+        } catch (error: SshKeyException) {
             assertTrue(error.message!!.contains("'key-1'"))
         }
     }

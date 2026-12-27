@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -43,8 +44,7 @@ class DenHostKeyPromptAcceptanceTest {
         target.onPasswordChange("secret")
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Connect", useUnmergedTree = true)
-            .performScrollTo()
+        composeRule.onNodeWithTag("connect-button")
             .performClick()
         awaitUntil { target.state.value.hostKeyPrompt != null && !target.state.value.busy }
         composeRule.waitForIdle()

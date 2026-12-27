@@ -13,6 +13,9 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
@@ -30,11 +34,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,46 +45,45 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -96,6 +98,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -107,8 +110,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -122,45 +123,62 @@ fun DenScreen(viewModel: DenViewModel, onConnect: () -> Unit = viewModel::connec
     val state by viewModel.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val dismissLabel = stringResource(R.string.error_dismiss)
+    val showBottomBar = state.page == DenPage.HOME || state.page == DenPage.CONNECT ||
+        state.page == DenPage.WORKSPACES || state.page == DenPage.SETTINGS
+    val connectError = state.connectError
+    val listError = state.listError
+    val settingsError = state.settingsError
+    val globalError = when {
+        state.errorText != null -> state.errorText
+        connectError != null -> stringResource(R.string.attached_error, connectError)
+        listError != null -> stringResource(R.string.attached_error, listError)
+        settingsError != null -> stringResource(R.string.attached_error, settingsError)
+        else -> null
+    }
 
-    LaunchedEffect(state.errorText) {
-        val message = state.errorText
-        if (message != null) {
+    LaunchedEffect(globalError) {
+        if (globalError != null) {
             snackbarHostState.showSnackbar(
-                message = message,
+                message = globalError,
                 actionLabel = dismissLabel,
-                withDismissAction = true,
+                withDismissAction = false,
+                duration = SnackbarDuration.Indefinite,
             )
-            viewModel.dismissError()
-        }
-    }
-    val connectErrorMessage = state.connectError?.let {
-        stringResource(R.string.attached_error, it)
-    }
-    LaunchedEffect(connectErrorMessage) {
-        if (connectErrorMessage != null) {
-            snackbarHostState.showSnackbar(
-                message = connectErrorMessage,
-                actionLabel = dismissLabel,
-                withDismissAction = true,
-            )
-            viewModel.dismissConnectError()
+            viewModel.dismissGlobalError()
         }
     }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            if (showBottomBar) {
+                DenBottomBar(
+                    page = state.page,
+                    enabled = !state.busy,
+                    onHome = viewModel::openHome,
+                    onConnect = viewModel::openConnect,
+                    onSettings = viewModel::openSettings,
+                )
+            }
+        },
         snackbarHost = {
             SnackbarHost(
-                snackbarHostState,
-                modifier = Modifier.windowInsetsPadding(
-                    WindowInsets.ime.union(WindowInsets.navigationBars),
-                ),
+                hostState = snackbarHostState,
+                modifier = if (showBottomBar) {
+                    Modifier.padding(horizontal = 12.dp)
+                } else {
+                    Modifier
+                        .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                        .padding(horizontal = 12.dp)
+                },
             ) { data ->
                 Snackbar(
                     snackbarData = data,
+                    shape = RoundedCornerShape(20.dp),
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    actionColor = MaterialTheme.colorScheme.onErrorContainer,
                 )
             }
         },
@@ -190,12 +208,15 @@ fun DenScreen(viewModel: DenViewModel, onConnect: () -> Unit = viewModel::connec
                 },
                 label = "pageTransition",
             ) { page ->
-                val pageModifier = if (page == DenPage.ATTACHED) {
-                    Modifier
-                } else {
-                    Modifier.padding(innerPadding)
+                val pageModifier = when (page) {
+                    DenPage.ATTACHED -> Modifier
+                    DenPage.INFO, DenPage.TAB_OVERVIEW -> Modifier
+                        .padding(innerPadding)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                    else -> Modifier.padding(innerPadding)
                 }
                 when (page) {
+                    DenPage.HOME -> HomePage(state, viewModel, pageModifier)
                     DenPage.CONNECT -> ConnectPage(state, viewModel, pageModifier, onConnect)
                     DenPage.WORKSPACES -> WorkspacesPage(state, viewModel, pageModifier)
                     DenPage.ATTACHED -> AttachedPage(state, viewModel, pageModifier)
@@ -208,7 +229,8 @@ fun DenScreen(viewModel: DenViewModel, onConnect: () -> Unit = viewModel::connec
                 ReloadingNotice(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .windowInsetsPadding(WindowInsets.statusBars),
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(top = 8.dp),
                 )
             }
         }
@@ -216,25 +238,75 @@ fun DenScreen(viewModel: DenViewModel, onConnect: () -> Unit = viewModel::connec
 }
 
 @Composable
+private fun DenBottomBar(
+    page: DenPage,
+    enabled: Boolean,
+    onHome: () -> Unit,
+    onConnect: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    NavigationBar(
+        modifier = Modifier
+            .imePadding()
+            .testTag("bottom-navigation"),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp,
+    ) {
+        val colors = NavigationBarItemDefaults.colors(
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+        )
+        NavigationBarItem(
+            selected = page == DenPage.HOME || page == DenPage.WORKSPACES,
+            onClick = onHome,
+            enabled = enabled,
+            icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+            label = { Text(stringResource(R.string.home_nav)) },
+            colors = colors,
+            modifier = Modifier.testTag("nav-home"),
+        )
+        NavigationBarItem(
+            selected = page == DenPage.CONNECT,
+            onClick = onConnect,
+            enabled = enabled,
+            icon = { Icon(Icons.Filled.Link, contentDescription = null) },
+            label = { Text(stringResource(R.string.connect_button)) },
+            colors = colors,
+            modifier = Modifier.testTag("nav-connect"),
+        )
+        NavigationBarItem(
+            selected = page == DenPage.SETTINGS,
+            onClick = onSettings,
+            enabled = enabled,
+            icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+            label = { Text(stringResource(R.string.settings_title)) },
+            colors = colors,
+            modifier = Modifier.testTag("nav-settings"),
+        )
+    }
+}
+
+@Composable
 private fun ReloadingNotice(modifier: Modifier = Modifier) {
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        shadowElevation = 4.dp,
+        modifier = modifier.testTag("reconnecting-indicator"),
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 6.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(18.dp),
                 strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.primary,
             )
             Text(
                 text = stringResource(R.string.reloading_notice),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.labelLarge,
             )
         }
     }
@@ -246,8 +318,9 @@ private fun DenTopBar(
     title: String,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
-    TopAppBar(
+    LargeTopAppBar(
         title = {
             Text(
                 text = title,
@@ -266,13 +339,46 @@ private fun DenTopBar(
             }
         },
         actions = actions,
+        windowInsets = WindowInsets.statusBars,
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.surface,
+            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
+            navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
+        scrollBehavior = scrollBehavior,
     )
 }
 
+@Composable
+private fun DenSectionCard(
+    title: String? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (title != null) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            content()
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConnectPage(
     state: DenUiState,
@@ -280,262 +386,318 @@ private fun ConnectPage(
     modifier: Modifier,
     onConnect: () -> Unit,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .imePadding(),
-    ) {
-        DenTopBar(
-            title = stringResource(R.string.connect_title),
-            actions = {
-                IconButton(onClick = viewModel::openInfo, enabled = !state.busy) {
-                    Icon(
-                        imageVector = Icons.Filled.Info,
-                        contentDescription = stringResource(R.string.info_title),
-                    )
-                }
-                IconButton(onClick = viewModel::openSettings, enabled = !state.busy) {
-                    Icon(
-                        imageVector = Icons.Filled.Settings,
-                        contentDescription = stringResource(R.string.settings_title),
-                    )
-                }
-            },
-        )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-        if (state.knownHosts.isNotEmpty()) {
-            Text(
-                text = stringResource(R.string.known_hosts_title),
-                style = MaterialTheme.typography.titleMedium,
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    BackHandler {
+        if (state.hostKeyPrompt != null) {
+            viewModel.cancelHostKeyAcknowledgment()
+        } else {
+            viewModel.openHome()
+        }
+    }
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            DenTopBar(
+                title = stringResource(R.string.connect_title),
+                actions = {
+                    IconButton(onClick = viewModel::openInfo, enabled = !state.busy) {
+                        Icon(
+                            imageVector = Icons.Filled.Info,
+                            contentDescription = stringResource(R.string.info_title),
+                        )
+                    }
+                    IconButton(onClick = viewModel::openSettings, enabled = !state.busy) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.settings_title),
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior,
             )
-            state.knownHosts.forEach { entry ->
-                KnownHostRow(
-                    entry = entry,
-                    enabled = !state.busy,
-                    onSelect = { viewModel.selectKnownHost(entry) },
-                    onDelete = { viewModel.deleteKnownHost(entry) },
-                )
-            }
-            HorizontalDivider()
-        }
-        Text(
-            text = stringResource(R.string.connect_handoff_notice),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        if (state.closeRequestedWorkspace != null) {
-            Text(text = stringResource(R.string.close_requested_notice, state.closeRequestedWorkspace))
-        }
-        OutlinedTextField(
-            value = state.form.host,
-            onValueChange = viewModel::onHostChange,
-            label = { Text(stringResource(R.string.connect_host)) },
-            singleLine = true,
-            enabled = !state.busy,
-            isError = state.form.errors.containsKey(ConnectField.HOST),
-            supportingText = { FieldErrorText(state.form.errors, ConnectField.HOST) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = state.form.port,
-            onValueChange = viewModel::onPortChange,
-            label = { Text(stringResource(R.string.connect_port)) },
-            singleLine = true,
-            enabled = !state.busy,
-            isError = state.form.errors.containsKey(ConnectField.PORT),
-            supportingText = { FieldErrorText(state.form.errors, ConnectField.PORT) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = state.form.username,
-            onValueChange = viewModel::onUsernameChange,
-            label = { Text(stringResource(R.string.connect_username)) },
-            singleLine = true,
-            enabled = !state.busy,
-            isError = state.form.errors.containsKey(ConnectField.USERNAME),
-            supportingText = { FieldErrorText(state.form.errors, ConnectField.USERNAME) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ConnectAuthMethod.entries.forEach { method ->
-                FilterChip(
-                    selected = state.form.authMethod == method,
-                    onClick = { viewModel.onAuthMethodChange(method) },
-                    label = { Text(stringResource(method.labelRes())) },
-                    enabled = !state.busy,
-                )
-            }
-        }
-        when (state.form.authMethod) {
-            ConnectAuthMethod.PRIVATE_KEY -> {
-                SensitiveTextField(
-                    value = state.form.privateKey,
-                    onValueChange = viewModel::onPrivateKeyChange,
-                    label = stringResource(R.string.connect_private_key),
-                    inputId = R.id.connect_private_key_input,
-                    multiline = true,
-                    enabled = !state.busy,
-                    isError = state.form.errors.containsKey(ConnectField.PRIVATE_KEY),
-                    supportingText = { FieldErrorText(state.form.errors, ConnectField.PRIVATE_KEY) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                SensitiveTextField(
-                    value = state.form.passphrase,
-                    onValueChange = viewModel::onPassphraseChange,
-                    label = stringResource(R.string.connect_passphrase),
-                    inputId = R.id.connect_passphrase_input,
-                    enabled = !state.busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            ConnectAuthMethod.PASSWORD -> {
-                SensitiveTextField(
-                    value = state.form.password,
-                    onValueChange = viewModel::onPasswordChange,
-                    label = stringResource(R.string.connect_password),
-                    inputId = R.id.connect_password_input,
-                    enabled = !state.busy,
-                    isError = state.form.errors.containsKey(ConnectField.PASSWORD),
-                    supportingText = { FieldErrorText(state.form.errors, ConnectField.PASSWORD) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            ConnectAuthMethod.KEYGUARD -> {
-                val entry = state.form.keyguardEntry
-                if (entry != null) {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .nestedScroll(scrollBehavior.nestedScrollConnection)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (state.knownHosts.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.known_hosts_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(state.knownHosts, key = { "${it.host}:${it.port}" }) { entry ->
+                            KnownHostRow(
+                                entry = entry,
+                                enabled = !state.busy,
+                                onSelect = { viewModel.selectKnownHost(entry) },
+                                onDelete = { viewModel.deleteKnownHost(entry) },
+                            )
+                        }
+                    }
+                }
+                DenSectionCard {
+                    Text(
+                        text = stringResource(R.string.connect_handoff_notice),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (state.closeRequestedWorkspace != null) {
+                        Text(
+                            text = stringResource(
+                                R.string.close_requested_notice,
+                                state.closeRequestedWorkspace,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                DenSectionCard(title = stringResource(R.string.connect_server_section)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = state.form.host,
+                            onValueChange = viewModel::onHostChange,
+                            label = { Text(stringResource(R.string.connect_host)) },
+                            singleLine = true,
+                            enabled = !state.busy,
+                            isError = state.form.errors.containsKey(ConnectField.HOST),
+                            supportingText = { FieldErrorText(state.form.errors, ConnectField.HOST) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = state.form.port,
+                            onValueChange = viewModel::onPortChange,
+                            label = { Text(stringResource(R.string.connect_port)) },
+                            singleLine = true,
+                            enabled = !state.busy,
+                            isError = state.form.errors.containsKey(ConnectField.PORT),
+                            supportingText = { FieldErrorText(state.form.errors, ConnectField.PORT) },
+                            modifier = Modifier.width(108.dp),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = state.form.username,
+                        onValueChange = viewModel::onUsernameChange,
+                        label = { Text(stringResource(R.string.connect_username)) },
+                        singleLine = true,
+                        enabled = !state.busy,
+                        isError = state.form.errors.containsKey(ConnectField.USERNAME),
+                        supportingText = { FieldErrorText(state.form.errors, ConnectField.USERNAME) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                DenSectionCard(title = stringResource(R.string.connect_authentication_section)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ConnectAuthMethod.entries.forEach { method ->
+                            FilterChip(
+                                selected = state.form.authMethod == method,
+                                onClick = { viewModel.onAuthMethodChange(method) },
+                                label = { Text(stringResource(method.labelRes())) },
+                                enabled = !state.busy,
+                            )
+                        }
+                    }
+                    when (state.form.authMethod) {
+                        ConnectAuthMethod.PRIVATE_KEY -> {
+                            SensitiveTextField(
+                                value = state.form.privateKey,
+                                onValueChange = viewModel::onPrivateKeyChange,
+                                label = stringResource(R.string.connect_private_key),
+                                inputId = R.id.connect_private_key_input,
+                                multiline = true,
+                                enabled = !state.busy,
+                                isError = state.form.errors.containsKey(ConnectField.PRIVATE_KEY),
+                                supportingText = {
+                                    FieldErrorText(state.form.errors, ConnectField.PRIVATE_KEY)
+                                },
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = entry.description.ifEmpty { entry.keyId },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = buildString {
-                                            append(entry.publicKeyType)
-                                            if (entry.providerLabel.isNotEmpty()) {
-                                                append(" via ").append(entry.providerLabel)
-                                            }
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
+                            )
+                            SensitiveTextField(
+                                value = state.form.passphrase,
+                                onValueChange = viewModel::onPassphraseChange,
+                                label = stringResource(R.string.connect_passphrase),
+                                inputId = R.id.connect_passphrase_input,
+                                enabled = !state.busy,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        ConnectAuthMethod.PASSWORD -> {
+                            SensitiveTextField(
+                                value = state.form.password,
+                                onValueChange = viewModel::onPasswordChange,
+                                label = stringResource(R.string.connect_password),
+                                inputId = R.id.connect_password_input,
+                                enabled = !state.busy,
+                                isError = state.form.errors.containsKey(ConnectField.PASSWORD),
+                                supportingText = {
+                                    FieldErrorText(state.form.errors, ConnectField.PASSWORD)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        ConnectAuthMethod.SSH_KEY_APP -> {
+                            val entry = state.form.sshKeyEntry
+                            if (entry != null) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = entry.description.ifEmpty { entry.keyId },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = buildString {
+                                                    append(entry.publicKeyType)
+                                                    if (entry.providerLabel.isNotEmpty()) {
+                                                        append(" via ").append(entry.providerLabel)
+                                                    }
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = viewModel::clearSshKey,
+                                            enabled = !state.busy,
+                                        ) {
+                                            Text(stringResource(R.string.ssh_key_change_key))
+                                        }
+                                    }
+                                    SelectionContainer {
+                                        Text(
+                                            text = viewModel.sshPublicKeyLine(entry),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontFamily = FontFamily.Monospace,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = viewModel::copySshKeyPublicKey,
+                                        enabled = !state.busy,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(stringResource(R.string.ssh_key_copy_key))
+                                    }
+                                    OutlinedButton(
+                                        onClick = viewModel::copySshInstallCommand,
+                                        enabled = !state.busy && state.form.host.isNotBlank(),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(stringResource(R.string.ssh_key_copy_install_command))
+                                    }
                                 }
-                                OutlinedButton(
-                                    onClick = viewModel::clearKeyguardKey,
+                            } else {
+                                Button(
+                                    onClick = viewModel::selectSshKey,
                                     enabled = !state.busy,
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text(stringResource(R.string.keyguard_change_key))
+                                    Text(stringResource(R.string.ssh_key_select_key))
                                 }
                             }
-                            SelectionContainer {
-                                Text(
-                                    text = viewModel.keyguardPublicKeyLine(entry),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                OutlinedButton(
-                                    onClick = viewModel::copyKeyguardPublicKey,
-                                    enabled = !state.busy,
-                                ) {
-                                    Text(stringResource(R.string.keyguard_copy_key))
-                                }
-                                OutlinedButton(
-                                    onClick = viewModel::copySshInstallCommand,
-                                    enabled = !state.busy && state.form.host.isNotBlank(),
-                                ) {
-                                    Text(stringResource(R.string.keyguard_copy_install_command))
-                                }
+                            if (state.form.errors.containsKey(ConnectField.SSH_KEY)) {
+                                FieldErrorText(state.form.errors, ConnectField.SSH_KEY)
                             }
                         }
                     }
-                } else {
-                    Button(
-                        onClick = viewModel::selectKeyguardKey,
-                        enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.keyguard_select_key))
-                    }
                 }
-                if (state.form.errors.containsKey(ConnectField.KEYGUARD_KEY)) {
-                    FieldErrorText(state.form.errors, ConnectField.KEYGUARD_KEY)
+                DenSectionCard(title = stringResource(R.string.connect_verification_section)) {
+                    OutlinedTextField(
+                        value = state.form.hostKey,
+                        onValueChange = viewModel::onHostKeyChange,
+                        label = { Text(stringResource(R.string.connect_host_key)) },
+                        singleLine = true,
+                        enabled = !state.busy,
+                        isError = state.form.errors.containsKey(ConnectField.HOST_KEY),
+                        supportingText = { FieldErrorText(state.form.errors, ConnectField.HOST_KEY) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(R.string.connect_host_key_help),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (state.busy) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = stringResource(R.string.busy),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Button(
+                        onClick = onConnect,
+                        enabled = !state.busy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("connect-button"),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Text(stringResource(R.string.connect_button))
+                    }
                 }
             }
         }
-        if (state.sshKeyProviders.isNotEmpty()) {
-            SshProviderChoiceDialog(state, viewModel)
-        }
-        OutlinedTextField(
-            value = state.form.hostKey,
-            onValueChange = viewModel::onHostKeyChange,
-            label = { Text(stringResource(R.string.connect_host_key)) },
-            singleLine = true,
-            enabled = !state.busy,
-            isError = state.form.errors.containsKey(ConnectField.HOST_KEY),
-            supportingText = { FieldErrorText(state.form.errors, ConnectField.HOST_KEY) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (state.form.authMethod == ConnectAuthMethod.PASSWORD) {
-            Text(
-                text = stringResource(R.string.connect_host_key_help),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Button(onClick = onConnect, enabled = !state.busy) {
-            Text(stringResource(R.string.connect_button))
-        }
-        if (state.busy) {
-            Text(stringResource(R.string.busy))
-        }
-        Spacer(modifier = Modifier.height(16.dp))
         val prompt = state.hostKeyPrompt
         if (prompt != null) {
             AlertDialog(
                 onDismissRequest = viewModel::cancelHostKeyAcknowledgment,
+                shape = RoundedCornerShape(28.dp),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 title = { Text(stringResource(R.string.host_key_prompt_title)) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(stringResource(R.string.host_key_prompt_endpoint, prompt.host, prompt.port))
                         Text(stringResource(R.string.host_key_prompt_type, prompt.keyType))
                         Text(
                             text = stringResource(R.string.host_key_prompt_fingerprint, prompt.fingerprint),
                             fontFamily = FontFamily.Monospace,
                         )
-                        Text(stringResource(R.string.host_key_prompt_notice))
+                        Text(
+                            text = stringResource(R.string.host_key_prompt_notice),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 },
                 confirmButton = {
                     Button(
                         onClick = viewModel::acknowledgeHostKey,
                         enabled = !state.busy,
+                        shape = RoundedCornerShape(16.dp),
                     ) {
                         Text(stringResource(R.string.host_key_acknowledge))
                     }
                 },
                 dismissButton = {
-                    OutlinedButton(
+                    TextButton(
                         onClick = viewModel::cancelHostKeyAcknowledgment,
                         enabled = !state.busy,
                     ) {
@@ -544,6 +706,8 @@ private fun ConnectPage(
                 },
             )
         }
+        if (state.sshKeyProviders.isNotEmpty()) {
+            SshProviderChoiceDialog(state, viewModel)
         }
     }
 }
@@ -588,170 +752,189 @@ private fun SshProviderChoiceDialog(state: DenUiState, viewModel: DenViewModel) 
 private fun InfoPage(viewModel: DenViewModel, modifier: Modifier) {
     val context = LocalContext.current
     val info = remember(context) { AppInfoProvider.load(context) }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     BackHandler { viewModel.closeInfo() }
-    Column(
-        modifier = modifier
-            .fillMaxSize(),
-    ) {
+    Column(modifier = modifier.fillMaxSize()) {
         DenTopBar(
             title = stringResource(R.string.info_title),
             onBack = viewModel::closeInfo,
+            scrollBehavior = scrollBehavior,
         )
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-        Text(text = stringResource(R.string.info_app_section), style = MaterialTheme.typography.titleMedium)
-        InfoRow(stringResource(R.string.info_app_name), info.appName)
-        InfoRow(stringResource(R.string.info_version), info.versionName)
-        InfoRow(stringResource(R.string.info_version_code), info.versionCode.toString())
-        InfoRow(stringResource(R.string.info_package), info.packageName)
-        InfoRow(
-            stringResource(R.string.info_build_type),
-            if (info.isDebug) stringResource(R.string.info_build_debug) else stringResource(R.string.info_build_release),
-        )
-        HorizontalDivider()
-        Text(text = stringResource(R.string.info_license_section), style = MaterialTheme.typography.titleMedium)
-        Text(
-            text = stringResource(R.string.info_license_app),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Text(
-            text = stringResource(R.string.info_license_third_party),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        HorizontalDivider()
-        Text(text = stringResource(R.string.info_links_section), style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(
-            onClick = { viewModel.onLinkTapped("https://github.com/pandalec/den-android") },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.info_repo_link))
-        }
+            DenSectionCard {
+                Text(
+                    text = info.appName,
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                Text(
+                    text = "${stringResource(R.string.info_version)} ${info.versionName}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            DenSectionCard(title = stringResource(R.string.info_app_section)) {
+                InfoRow(stringResource(R.string.info_app_name), info.appName)
+                InfoRow(stringResource(R.string.info_version), info.versionName)
+                InfoRow(stringResource(R.string.info_version_code), info.versionCode.toString())
+                InfoRow(stringResource(R.string.info_package), info.packageName)
+                InfoRow(
+                    stringResource(R.string.info_build_type),
+                    if (info.isDebug) {
+                        stringResource(R.string.info_build_debug)
+                    } else {
+                        stringResource(R.string.info_build_release)
+                    },
+                )
+            }
+            DenSectionCard(title = stringResource(R.string.info_license_section)) {
+                Text(
+                    text = stringResource(R.string.info_license_app),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = stringResource(R.string.info_license_third_party),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            DenSectionCard(title = stringResource(R.string.info_links_section)) {
+                OutlinedButton(
+                    onClick = { viewModel.onLinkTapped("https://github.com/pandalec/den-android") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Text(stringResource(R.string.info_repo_link))
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun InfoRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         SelectionContainer {
-            Text(text = value, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
 
 @Composable
 private fun SettingsPage(state: DenUiState, viewModel: DenViewModel, modifier: Modifier) {
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     BackHandler { viewModel.closeSettings() }
-    Column(
-        modifier = modifier
-            .fillMaxSize(),
-    ) {
+    Column(modifier = modifier.fillMaxSize()) {
         DenTopBar(
             title = stringResource(R.string.settings_title),
             onBack = viewModel::closeSettings,
+            scrollBehavior = scrollBehavior,
         )
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-        SettingsChoiceRow(
-            title = stringResource(R.string.theme_title),
-            options = DenTheme.entries,
-            selected = state.theme,
-            enabled = !state.busy,
-            onSelect = viewModel::onThemeChange,
-            optionTestTag = { "app-theme-${it.name.lowercase()}" },
-            label = { stringResource(it.labelRes()) },
-        )
-        SettingsChoiceRow(
-            title = stringResource(R.string.terminal_theme_title),
-            options = TerminalTheme.settingEntries,
-            selected = state.terminalTheme,
-            enabled = !state.busy && state.terminalThemeMode == TerminalThemeMode.CUSTOM,
-            onSelect = viewModel::onTerminalThemeChange,
-            optionTestTag = { "terminal-theme-${it.name.lowercase()}" },
-            label = { stringResource(it.labelRes()) },
-        )
-        SettingsChoiceRow(
-            title = stringResource(R.string.terminal_theme_mode_title),
-            options = TerminalThemeMode.entries,
-            selected = state.terminalThemeMode,
-            enabled = !state.busy,
-            onSelect = viewModel::onTerminalThemeModeChange,
-            optionTestTag = { "terminal-theme-mode-${it.name.lowercase()}" },
-            label = { stringResource(it.labelRes()) },
-        )
-        Text(
-            text = stringResource(R.string.terminal_theme_mode_help),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        SettingsChoiceRow(
-            title = stringResource(R.string.font_size_title),
-            options = TERMINAL_FONT_SIZE_CHOICES,
-            selected = state.fontSizeSp,
-            enabled = !state.busy,
-            onSelect = viewModel::onFontSizeChange,
-            label = { stringResource(R.string.font_size_value, it) },
-        )
-        SettingsChoiceRow(
-            title = stringResource(R.string.terminal_font_title),
-            options = TerminalFont.entries,
-            selected = state.terminalFont,
-            enabled = !state.busy,
-            onSelect = viewModel::onTerminalFontChange,
-            label = { stringResource(it.labelRes()) },
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.extra_keys_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Switch(
-                checked = state.extraKeys.enabled,
-                onCheckedChange = viewModel::onExtraKeysEnabledChange,
+            SettingsChoiceRow(
+                title = stringResource(R.string.theme_title),
+                options = DenTheme.entries,
+                selected = state.theme,
                 enabled = !state.busy,
-                modifier = Modifier.testTag("extra-keys-enabled"),
+                onSelect = viewModel::onThemeChange,
+                optionTestTag = { "app-theme-${it.name.lowercase()}" },
+                label = { stringResource(it.labelRes()) },
             )
-        }
-        Text(
-            text = stringResource(R.string.extra_keys_layout_help),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        state.extraKeys.order.forEach { key ->
-            ExtraKeyLayoutRow(
-                key = key,
-                config = state.extraKeys,
+            SettingsChoiceRow(
+                title = stringResource(R.string.terminal_theme_title),
+                options = TerminalTheme.settingEntries,
+                selected = state.terminalTheme,
+                enabled = !state.busy && state.terminalThemeMode == TerminalThemeMode.CUSTOM,
+                onSelect = viewModel::onTerminalThemeChange,
+                optionTestTag = { "terminal-theme-${it.name.lowercase()}" },
+                label = { stringResource(it.labelRes()) },
+            )
+            SettingsChoiceRow(
+                title = stringResource(R.string.terminal_theme_mode_title),
+                options = TerminalThemeMode.entries,
+                selected = state.terminalThemeMode,
                 enabled = !state.busy,
-                viewModel = viewModel,
+                onSelect = viewModel::onTerminalThemeModeChange,
+                optionTestTag = { "terminal-theme-mode-${it.name.lowercase()}" },
+                label = { stringResource(it.labelRes()) },
+                description = stringResource(R.string.terminal_theme_mode_help),
             )
-        }
-        if (state.settingsError != null) {
-            Text(
-                text = stringResource(R.string.attached_error, state.settingsError),
-                color = MaterialTheme.colorScheme.error,
+            SettingsChoiceRow(
+                title = stringResource(R.string.font_size_title),
+                options = TERMINAL_FONT_SIZE_CHOICES,
+                selected = state.fontSizeSp,
+                enabled = !state.busy,
+                onSelect = viewModel::onFontSizeChange,
+                label = { stringResource(R.string.font_size_value, it) },
             )
-        }
-        HorizontalDivider()
-        OutlinedButton(
-            onClick = viewModel::openInfo,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.info_title))
-        }
+            SettingsChoiceRow(
+                title = stringResource(R.string.terminal_font_title),
+                options = TerminalFont.entries,
+                selected = state.terminalFont,
+                enabled = !state.busy,
+                onSelect = viewModel::onTerminalFontChange,
+                label = { stringResource(it.labelRes()) },
+            )
+            DenSectionCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.extra_keys_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = state.extraKeys.enabled,
+                        onCheckedChange = viewModel::onExtraKeysEnabledChange,
+                        enabled = !state.busy,
+                        modifier = Modifier.testTag("extra-keys-enabled"),
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.extra_keys_layout_help),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                state.extraKeys.order.forEach { key ->
+                    ExtraKeyLayoutRow(
+                        key = key,
+                        config = state.extraKeys,
+                        enabled = !state.busy,
+                        viewModel = viewModel,
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = viewModel::openInfo,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Text(stringResource(R.string.info_title))
+            }
         }
     }
 }
@@ -807,6 +990,7 @@ private fun ExtraKeyLayoutRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> SettingsChoiceRow(
     title: String,
@@ -816,20 +1000,31 @@ private fun <T> SettingsChoiceRow(
     onSelect: (T) -> Unit,
     optionTestTag: ((T) -> String)? = null,
     label: @Composable (T) -> String,
+    description: String? = null,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = title, style = MaterialTheme.typography.titleMedium)
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            options.forEachIndexed { index, option ->
-                SegmentedButton(
+    DenSectionCard(title = title) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { option ->
+                FilterChip(
                     selected = selected == option,
                     onClick = { onSelect(option) },
                     enabled = enabled,
-                    shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = optionTestTag?.invoke(option)?.let { Modifier.testTag(it) } ?: Modifier,
                     label = { Text(text = label(option), maxLines = 1) },
                 )
             }
+        }
+        if (description != null) {
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -841,12 +1036,18 @@ private fun KnownHostRow(
     onSelect: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.width(280.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(enabled = enabled, onClick = onSelect)
-                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -876,10 +1077,10 @@ private fun KnownHostRow(
 
 @Composable
 private fun WorkspacesPage(state: DenUiState, viewModel: DenViewModel, modifier: Modifier) {
-    Column(
-        modifier = modifier
-            .fillMaxSize(),
-    ) {
+    val connectedHost = state.connectedHost
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    BackHandler { viewModel.openHome() }
+    Column(modifier = modifier.fillMaxSize()) {
         DenTopBar(
             title = stringResource(R.string.workspaces_title),
             actions = {
@@ -896,62 +1097,129 @@ private fun WorkspacesPage(state: DenUiState, viewModel: DenViewModel, modifier:
                     )
                 }
             },
+            scrollBehavior = scrollBehavior,
         )
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .weight(1f)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .padding(horizontal = 20.dp)
+                .testTag("workspaces-list"),
+            contentPadding = PaddingValues(vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-        if (state.listError != null) {
-            Text(
-                text = stringResource(R.string.attached_error, state.listError),
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = viewModel::refresh, enabled = !state.busy) {
-                Text(stringResource(R.string.workspaces_refresh))
+            if (connectedHost != null) {
+                item {
+                    DenSectionCard {
+                        Text(
+                            text = stringResource(R.string.home_connected_to, connectedHost),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(
+                                onClick = viewModel::refresh,
+                                enabled = !state.busy,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(16.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.workspaces_refresh),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = viewModel::disconnect,
+                                enabled = !state.busy,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(16.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.workspaces_disconnect),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            OutlinedButton(onClick = viewModel::disconnect, enabled = !state.busy) {
-                Text(stringResource(R.string.workspaces_disconnect))
+            item {
+                Button(
+                    onClick = viewModel::openWorkspacePicker,
+                    enabled = !state.busy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(stringResource(R.string.workspaces_new))
+                }
             }
-        }
-        Button(
-            onClick = viewModel::openWorkspacePicker,
-            enabled = !state.busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.workspaces_new))
-        }
-        if (state.busy) {
-            Text(stringResource(R.string.busy))
-        }
-        if (state.workspaces.isEmpty() && !state.busy) {
-            Text(stringResource(R.string.workspaces_empty))
-        }
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f),
-        ) {
+            if (state.busy) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = stringResource(R.string.busy),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+            if (state.workspaces.isEmpty() && !state.busy) {
+                item {
+                    DenSectionCard {
+                        Text(
+                            text = stringResource(R.string.workspaces_empty),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 24.dp),
+                        )
+                    }
+                }
+            }
             items(state.workspaces, key = { it.name }) { row ->
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(row.name, style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.workspaces_tabs, row.tabTitles.joinToString(", ")))
+                        Text(
+                            text = row.name,
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.workspaces_tabs,
+                                row.tabTitles.joinToString(", "),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Button(
                             onClick = { viewModel.takeover(row.name) },
                             enabled = !state.busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
                         ) {
                             Text(stringResource(R.string.workspace_takeover))
                         }
                     }
                 }
             }
-        }
         }
     }
 }
@@ -964,6 +1232,30 @@ private fun AttachedPage(state: DenUiState, viewModel: DenViewModel, modifier: M
             .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))
             .fillMaxSize(),
     ) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                    .testTag("attached-toolbar"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.home_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = viewModel::openHome, enabled = !state.busy) {
+                    Icon(
+                        imageVector = Icons.Filled.Home,
+                        contentDescription = stringResource(R.string.home_nav),
+                    )
+                }
+                TabOverviewButton(state, viewModel)
+                ToolPickerButton(state, viewModel)
+                AttachedMenu(state, viewModel)
+            }
+        }
         AttachedTabBar(state, viewModel)
         Box(
             modifier = Modifier
@@ -1047,21 +1339,17 @@ private fun AttachedPage(state: DenUiState, viewModel: DenViewModel, modifier: M
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AttachedTabBar(state: DenUiState, viewModel: DenViewModel) {
     if (state.tabs.isEmpty()) return
-    val selectedIndex = state.tabs.indexOfFirst { it.session == state.selectedTab }.coerceAtLeast(0)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         if (state.tabs.size <= 3) {
-            PrimaryTabRow(
-                selectedTabIndex = selectedIndex,
-                modifier = Modifier.weight(1f).testTag("attached-tab-row"),
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .testTag("attached-tab-row"),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 state.tabs.forEach { tab ->
                     AttachedTab(
@@ -1069,19 +1357,19 @@ private fun AttachedTabBar(state: DenUiState, viewModel: DenViewModel) {
                         selected = tab.session == state.selectedTab,
                         enabled = !state.busy,
                         onClick = { viewModel.selectTab(tab.session) },
-                        modifier = Modifier,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
         } else {
-            PrimaryScrollableTabRow(
-                selectedTabIndex = selectedIndex,
-                modifier = Modifier.weight(1f).testTag("attached-tab-row"),
-                edgePadding = 0.dp,
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("attached-tab-row"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                state.tabs.forEach { tab ->
+                items(state.tabs, key = { it.session }) { tab ->
                     AttachedTab(
                         tab = tab,
                         selected = tab.session == state.selectedTab,
@@ -1092,13 +1380,9 @@ private fun AttachedTabBar(state: DenUiState, viewModel: DenViewModel) {
                 }
             }
         }
-        TabOverviewButton(state, viewModel)
-        ToolPickerButton(state, viewModel)
-        AttachedMenu(state, viewModel)
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AttachedTab(
     tab: TabRowState,
@@ -1107,19 +1391,19 @@ private fun AttachedTab(
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
-    Tab(
+    FilterChip(
         selected = selected,
         onClick = onClick,
         enabled = enabled,
-        selectedContentColor = MaterialTheme.colorScheme.primary,
-        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        text = {
+        label = {
             Text(
                 text = tab.title,
+                style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         },
+        shape = RoundedCornerShape(12.dp),
         modifier = modifier.testTag("attached-tab"),
     )
 }
@@ -1139,141 +1423,22 @@ private fun TabOverviewButton(state: DenUiState, viewModel: DenViewModel) {
 
 @Composable
 private fun TabOverviewPage(state: DenUiState, viewModel: DenViewModel, modifier: Modifier) {
-    val terminalTheme = state.resolvedTerminalTheme
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     BackHandler { viewModel.closeTabOverview() }
-    Column(
-        modifier = modifier
-            .fillMaxSize(),
-    ) {
+    Column(modifier = modifier.fillMaxSize()) {
         DenTopBar(
             title = stringResource(R.string.tab_overview_title),
             onBack = viewModel::closeTabOverview,
+            scrollBehavior = scrollBehavior,
         )
-        Column(
+        SessionPreviewGrid(
+            state = state,
+            viewModel = viewModel,
             modifier = Modifier
                 .weight(1f)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-        if (state.workspaces.isNotEmpty()) {
-            Text(
-                text = stringResource(R.string.tab_overview_workspaces),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(state.workspaces, key = { it.name }) { workspace ->
-                    val current = workspace.name == state.workspace
-                    val switchDescription = stringResource(
-                        R.string.tab_overview_switch_workspace,
-                        workspace.name,
-                    )
-                    FilterChip(
-                        selected = current,
-                        onClick = { viewModel.switchWorkspace(workspace.name) },
-                        enabled = !state.busy && !current,
-                        label = { Text(workspace.name, maxLines = 1) },
-                        modifier = Modifier.semantics { contentDescription = switchDescription },
-                    )
-                }
-            }
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 160.dp),
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(state.tabs.size) { index ->
-                val tab = state.tabs[index]
-                val selected = tab.session == state.selectedTab
-                val openDescription = stringResource(R.string.tab_overview_open, tab.title)
-                Card(
-                    onClick = { viewModel.selectTab(tab.session) },
-                    enabled = !state.busy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { contentDescription = openDescription },
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = tab.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Filled.Check,
-                                    contentDescription = stringResource(R.string.tab_overview_selected),
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(96.dp)
-                                .background(
-                                    terminalTheme.backgroundColor,
-                                    RoundedCornerShape(8.dp),
-                                )
-                                .clip(RoundedCornerShape(8.dp)),
-                        ) {
-                            val preview = viewModel.previewTerminalFor(tab.session)
-                            val dims = state.terminalDims[tab.session]
-                            if (preview != null) {
-                                Terminal(
-                                    terminalEmulator = preview,
-                                    modifier = Modifier.fillMaxSize(),
-                                    typeface = state.terminalFont.typeface(LocalContext.current),
-                                    forcedSize = dims?.let { Pair(it.rows, it.columns) },
-                                    keyboardEnabled = false,
-                                    showSoftKeyboard = false,
-                                    backgroundColor = terminalTheme.backgroundColor,
-                                    foregroundColor = terminalTheme.foregroundColor,
-                                )
-                            } else {
-                                Text(
-                                    text = state.tabPreviews[tab.session].orEmpty(),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 7.sp,
-                                    lineHeight = 9.sp,
-                                    color = terminalTheme.foregroundColor,
-                                    maxLines = 7,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(4.dp),
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .clickable(enabled = !state.busy) {
-                                        viewModel.selectTab(tab.session)
-                                    },
-                            )
-                        }
-                        Text(
-                            text = tab.session,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-        }
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentPadding = PaddingValues(20.dp),
+        )
     }
 }
 
@@ -1344,68 +1509,110 @@ private fun ToolPickerButton(state: DenUiState, viewModel: DenViewModel) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AttachedMenu(state: DenUiState, viewModel: DenViewModel) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
-        IconButton(
-            onClick = { expanded = true },
-            enabled = !state.busy,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.MoreVert,
-                contentDescription = stringResource(R.string.menu_actions),
-            )
-        }
-        DropdownMenu(
-            expanded = expanded,
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    IconButton(
+        onClick = { expanded = true },
+        enabled = !state.busy,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.MoreVert,
+            contentDescription = stringResource(R.string.menu_actions),
+        )
+    }
+    if (expanded) {
+        ModalBottomSheet(
             onDismissRequest = { expanded = false },
+            sheetState = sheetState,
         ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.settings_title)) },
-                onClick = {
-                    expanded = false
-                    viewModel.openSettings()
-                },
-                enabled = !state.busy,
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.info_title)) },
-                onClick = {
-                    expanded = false
-                    viewModel.openInfo()
-                },
-                enabled = !state.busy,
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.menu_workspaces)) },
-                onClick = {
-                    expanded = false
-                    viewModel.backToWorkspaces()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.menu_reconnect)) },
-                onClick = {
-                    expanded = false
-                    viewModel.reconnect()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.menu_disconnect)) },
-                onClick = {
-                    expanded = false
-                    viewModel.disconnect()
-                },
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.menu_actions),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.padding(16.dp),
+                )
+                AttachedMenuItem(
+                    label = stringResource(R.string.settings_title),
+                    enabled = !state.busy,
+                    onClick = {
+                        expanded = false
+                        viewModel.openSettings()
+                    },
+                )
+                AttachedMenuItem(
+                    label = stringResource(R.string.info_title),
+                    enabled = !state.busy,
+                    onClick = {
+                        expanded = false
+                        viewModel.openInfo()
+                    },
+                )
+                AttachedMenuItem(
+                    label = stringResource(R.string.menu_workspaces),
+                    enabled = !state.busy,
+                    onClick = {
+                        expanded = false
+                        viewModel.backToWorkspaces()
+                    },
+                )
+                AttachedMenuItem(
+                    label = stringResource(R.string.menu_reconnect),
+                    enabled = !state.busy,
+                    onClick = {
+                        expanded = false
+                        viewModel.reconnect()
+                    },
+                )
+                AttachedMenuItem(
+                    label = stringResource(R.string.menu_disconnect),
+                    enabled = !state.busy,
+                    onClick = {
+                        expanded = false
+                        viewModel.disconnect()
+                    },
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+            }
         }
+    }
+}
+
+@Composable
+private fun AttachedMenuItem(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+        )
     }
 }
 
 private fun ConnectAuthMethod.labelRes(): Int = when (this) {
     ConnectAuthMethod.PRIVATE_KEY -> R.string.connect_auth_private_key
     ConnectAuthMethod.PASSWORD -> R.string.connect_auth_password
-    ConnectAuthMethod.KEYGUARD -> R.string.connect_auth_keyguard
+    ConnectAuthMethod.SSH_KEY_APP -> R.string.connect_auth_ssh_key_app
 }
 
 @Composable

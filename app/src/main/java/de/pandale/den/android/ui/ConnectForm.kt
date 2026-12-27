@@ -1,13 +1,13 @@
 package de.pandale.den.android.ui
 
 import de.pandale.den.android.ssh.DenSshConfig
-import de.pandale.den.android.ssh.KeyguardKeyEntry
+import de.pandale.den.android.ssh.SshKeyEntry
 import de.pandale.den.android.ssh.OpenSshPublicKey
 
 enum class ConnectAuthMethod {
     PRIVATE_KEY,
     PASSWORD,
-    KEYGUARD,
+    SSH_KEY_APP,
 }
 
 enum class ConnectField {
@@ -17,7 +17,7 @@ enum class ConnectField {
     PRIVATE_KEY,
     PASSWORD,
     HOST_KEY,
-    KEYGUARD_KEY,
+    SSH_KEY,
 }
 
 enum class ConnectFieldError {
@@ -36,7 +36,7 @@ data class ConnectFormInput(
     val passphrase: String,
     val authMethod: ConnectAuthMethod = ConnectAuthMethod.PRIVATE_KEY,
     val password: String = "",
-    val keyguardEntry: KeyguardKeyEntry? = null,
+    val sshKeyEntry: SshKeyEntry? = null,
 )
 
 data class ConnectFormState(
@@ -48,7 +48,7 @@ data class ConnectFormState(
     val passphrase: String = "",
     val authMethod: ConnectAuthMethod = ConnectAuthMethod.PRIVATE_KEY,
     val password: String = "",
-    val keyguardEntry: KeyguardKeyEntry? = null,
+    val sshKeyEntry: SshKeyEntry? = null,
     val errors: Map<ConnectField, ConnectFieldError> = emptyMap(),
 ) {
     fun toInput(): ConnectFormInput = ConnectFormInput(
@@ -60,7 +60,7 @@ data class ConnectFormState(
         passphrase = passphrase,
         authMethod = authMethod,
         password = password,
-        keyguardEntry = keyguardEntry,
+        sshKeyEntry = sshKeyEntry,
     )
 }
 
@@ -99,9 +99,9 @@ object ConnectFormValidator {
                     errors[ConnectField.PASSWORD] = ConnectFieldError.REQUIRED
                 }
             }
-            ConnectAuthMethod.KEYGUARD -> {
-                if (input.keyguardEntry == null) {
-                    errors[ConnectField.KEYGUARD_KEY] = ConnectFieldError.REQUIRED
+            ConnectAuthMethod.SSH_KEY_APP -> {
+                if (input.sshKeyEntry == null) {
+                    errors[ConnectField.SSH_KEY] = ConnectFieldError.REQUIRED
                 }
             }
         }
@@ -138,8 +138,8 @@ object ConnectFormValidator {
                 } else {
                     null
                 },
-                keyguardEntry = if (input.authMethod == ConnectAuthMethod.KEYGUARD) {
-                    input.keyguardEntry
+                sshKeyEntry = if (input.authMethod == ConnectAuthMethod.SSH_KEY_APP) {
+                    input.sshKeyEntry
                 } else {
                     null
                 },

@@ -19,12 +19,14 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -35,6 +37,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -627,10 +630,10 @@ class DenEmulatorAcceptanceTest {
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
 
             composeRule.onNodeWithContentDescription("Workspace actions").performClick()
-            composeRule.onNodeWithText("Workspaces").assertIsDisplayed()
-            composeRule.onNodeWithText("Reconnect").assertIsDisplayed()
-            composeRule.onNodeWithText("Disconnect").assertIsDisplayed()
-            captureScreenshot("shot-tab-menu.png")
+            composeRule.onNodeWithText("Workspaces").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("Reconnect").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("Disconnect").performScrollTo().assertIsDisplayed()
+            captureDeviceScreenshot("shot-tab-menu-device.png")
             composeRule.onNodeWithText("Disconnect").performClick()
             awaitState { it.page == DenPage.CONNECT && !it.busy }
         } finally {
@@ -661,8 +664,11 @@ class DenEmulatorAcceptanceTest {
             val sessionsBefore = attached.tabs.map { tab -> tab.session }
 
             composeRule.onNodeWithContentDescription("Workspace actions").performClick()
-            composeRule.onNodeWithText("Reconnect").performClick()
-            awaitState { it.busy }
+            composeRule.onNodeWithText("Reconnect").performScrollTo().performClick()
+            val reconnecting = awaitState { it.reloading }
+            assertNull(reconnecting.errorText)
+            composeRule.onNodeWithTag("reconnecting-indicator").assertIsDisplayed()
+            captureDeviceScreenshot("shot-reconnecting-device.png")
             val restored = awaitState { !it.busy && it.page == DenPage.ATTACHED }
             assertEquals(workspace, restored.workspace)
             assertEquals(tabs.size + 1, restored.attachedCount)
@@ -838,7 +844,8 @@ class DenEmulatorAcceptanceTest {
             globalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             awaitActivityBackgrounded()
             runBlocking { killRouteBridges(current) }
-            awaitState(30_000) { it.errorText?.startsWith("Route ") == true }
+            Thread.sleep(500)
+            assertNull(viewModel.state.value.errorText)
             globalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
             Thread.sleep(1200)
             shellCommand("input tap 160 300")
@@ -881,7 +888,8 @@ class DenEmulatorAcceptanceTest {
             globalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
             awaitActivityBackgrounded()
             runBlocking { killRouteBridges(current) }
-            awaitState(30_000) { it.errorText?.startsWith("Route ") == true }
+            Thread.sleep(500)
+            assertNull(viewModel.state.value.errorText)
             keyEvent("KEYCODE_WAKEUP")
             shellCommand("wm dismiss-keyguard")
             awaitActivityState(Lifecycle.State.RESUMED)
@@ -935,8 +943,12 @@ class DenEmulatorAcceptanceTest {
         assertEquals(DenPage.CONNECT, failed.page)
         val message = failed.connectError ?: throw AssertionError("missing connect error")
         try {
-            captureScreenshot("shot-error.png")
+            captureDeviceScreenshot("shot-error-device.png")
             assertVisibleText("Error: $message")
+            composeRule.onNodeWithText("Dismiss").performClick()
+            awaitState { it.connectError == null }
+            composeRule.onAllNodesWithText("Error: $message", useUnmergedTree = true)
+                .assertCountEquals(0)
         } finally {
             clearKeyFormState()
         }
@@ -1124,9 +1136,9 @@ class DenEmulatorAcceptanceTest {
             composeRule.onNodeWithContentDescription("Workspace actions").performClick()
             composeRule.onNodeWithText("Settings").performClick()
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
-            composeRule.onNodeWithTag("terminal-theme-catppuccin").performClick()
+            composeRule.onNodeWithTag("terminal-theme-catppuccin").performScrollTo().performClick()
             awaitState { it.terminalTheme == TerminalTheme.CATPPUCCIN }
-            composeRule.onNodeWithText("14 sp").performClick()
+            composeRule.onNodeWithText("14 sp").performScrollTo().performClick()
             awaitState { it.fontSizeSp == 14 }
             assertEquals(
                 TerminalTheme.CATPPUCCIN.name,
@@ -1135,7 +1147,7 @@ class DenEmulatorAcceptanceTest {
             assertEquals(14, preferences.getInt(SharedPreferencesThemeStore.FONT_SIZE_KEY, -1))
             captureScreenshot("shot-terminal-settings.png")
 
-            composeRule.onNodeWithText("Back").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("Back").performClick()
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
             composeRule.waitForIdle()
             assertSame(emulator, viewModel.terminalFor(workspace))
@@ -1215,10 +1227,10 @@ class DenEmulatorAcceptanceTest {
             composeRule.onNodeWithContentDescription("Workspace actions").performClick()
             composeRule.onNodeWithText("Settings").performClick()
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
-            composeRule.onNodeWithTag("terminal-theme-catppuccin").performClick()
+            composeRule.onNodeWithTag("terminal-theme-catppuccin").performScrollTo().performClick()
             awaitState { it.terminalTheme == TerminalTheme.CATPPUCCIN }
             composeRule.onNodeWithTag("terminal-theme-mode-custom").assertIsSelected()
-            composeRule.onNodeWithText("Back").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("Back").performClick()
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
             assertSame(emulator, viewModel.terminalFor(workspace))
             assertBackground(30, 30, 46)
@@ -1227,7 +1239,7 @@ class DenEmulatorAcceptanceTest {
             composeRule.onNodeWithContentDescription("Workspace actions").performClick()
             composeRule.onNodeWithText("Settings").performClick()
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
-            composeRule.onNodeWithTag("terminal-theme-mode-light").performClick()
+            composeRule.onNodeWithTag("terminal-theme-mode-light").performScrollTo().performClick()
             awaitState {
                 it.terminalThemeMode == TerminalThemeMode.LIGHT &&
                     it.resolvedTerminalTheme == TerminalTheme.CATPPUCCIN_LATTE
@@ -1236,7 +1248,7 @@ class DenEmulatorAcceptanceTest {
                 TerminalThemeMode.LIGHT.name,
                 preferences.getString(SharedPreferencesThemeStore.TERMINAL_THEME_MODE_KEY, null),
             )
-            composeRule.onNodeWithText("Back").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("Back").performClick()
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
             assertSame(emulator, viewModel.terminalFor(workspace))
             assertBackground(250, 250, 251)
@@ -1245,12 +1257,12 @@ class DenEmulatorAcceptanceTest {
             composeRule.onNodeWithContentDescription("Workspace actions").performClick()
             composeRule.onNodeWithText("Settings").performClick()
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
-            composeRule.onNodeWithTag("terminal-theme-mode-dark").performClick()
+            composeRule.onNodeWithTag("terminal-theme-mode-dark").performScrollTo().performClick()
             awaitState {
                 it.terminalThemeMode == TerminalThemeMode.DARK &&
                     it.resolvedTerminalTheme == TerminalTheme.CATPPUCCIN
             }
-            composeRule.onNodeWithText("Back").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("Back").performClick()
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
             assertSame(emulator, viewModel.terminalFor(workspace))
             assertBackground(30, 30, 46)
@@ -1259,13 +1271,13 @@ class DenEmulatorAcceptanceTest {
             composeRule.onNodeWithContentDescription("Workspace actions").performClick()
             composeRule.onNodeWithText("Settings").performClick()
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
-            composeRule.onNodeWithTag("terminal-theme-mode-system").performClick()
+            composeRule.onNodeWithTag("terminal-theme-mode-system").performScrollTo().performClick()
             awaitState { it.terminalThemeMode == TerminalThemeMode.SYSTEM }
             assertEquals(
                 TerminalThemeMode.SYSTEM.name,
                 preferences.getString(SharedPreferencesThemeStore.TERMINAL_THEME_MODE_KEY, null),
             )
-            composeRule.onNodeWithText("Back").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("Back").performClick()
             awaitState {
                 it.page == DenPage.ATTACHED && !it.busy && !it.systemInDarkTheme &&
                     it.resolvedTerminalTheme == TerminalTheme.CATPPUCCIN_LATTE
@@ -1388,7 +1400,7 @@ class DenEmulatorAcceptanceTest {
             assertTrue("glyph pixels=$litPixels", litPixels > 20)
             saveScreenshot(glyphBitmap, "shot-nerd-font-glyph.png")
 
-            composeRule.onNodeWithText("Back").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("Back").performClick()
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
             composeRule.waitForIdle()
             Thread.sleep(500)
@@ -1552,7 +1564,7 @@ class DenEmulatorAcceptanceTest {
             }
             captureScreenshot("shot-extra-keys-layout-settings.png")
 
-            composeRule.onNodeWithText("Back").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("Back").performClick()
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
             focusTerminal()
             awaitImeVisible()
@@ -1573,7 +1585,7 @@ class DenEmulatorAcceptanceTest {
             awaitState { it.page == DenPage.SETTINGS && !it.busy }
             composeRule.onNodeWithTag("extra-keys-enabled").performScrollTo().performClick()
             awaitState { !it.extraKeys.enabled }
-            composeRule.onNodeWithText("Back").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("Back").performClick()
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
             composeRule.waitForIdle()
             assertTrue(
@@ -1660,7 +1672,7 @@ class DenEmulatorAcceptanceTest {
 
             hideIme()
             startRemoteKeyReporter()
-            composeRule.onRoot().performTouchInput {
+            composeRule.onNodeWithTag("terminal-view").performTouchInput {
                 swipe(
                     Offset(center.x * 0.3f, center.y * 0.25f),
                     Offset(center.x * 0.3f, center.y * 1.75f),
@@ -1672,7 +1684,7 @@ class DenEmulatorAcceptanceTest {
             captureScreenshot("shot-page-up.png")
 
             startRemoteKeyReporter()
-            composeRule.onRoot().performTouchInput {
+            composeRule.onNodeWithTag("terminal-view").performTouchInput {
                 swipe(
                     Offset(center.x * 0.3f, center.y * 1.75f),
                     Offset(center.x * 0.3f, center.y * 0.25f),
@@ -1709,7 +1721,7 @@ class DenEmulatorAcceptanceTest {
             hideIme()
             startRemoteMouseReporter()
             awaitState(15_000) { it.mouseWheel }
-            composeRule.onRoot().performTouchInput {
+            composeRule.onNodeWithTag("terminal-view").performTouchInput {
                 swipe(
                     Offset(center.x, center.y * 0.35f),
                     Offset(center.x, center.y * 0.75f),
@@ -1721,7 +1733,7 @@ class DenEmulatorAcceptanceTest {
 
             startRemoteMouseReporter()
             awaitState(15_000) { it.mouseWheel }
-            composeRule.onRoot().performTouchInput {
+            composeRule.onNodeWithTag("terminal-view").performTouchInput {
                 swipe(
                     Offset(center.x, center.y * 0.75f),
                     Offset(center.x, center.y * 0.35f),
@@ -1995,13 +2007,14 @@ class DenEmulatorAcceptanceTest {
             val releaseFile = "/tmp/$workspace-key-reporter-release"
             startRemoteKeyReporter(releaseFile)
             composeRule.waitForIdle()
-            val initial = composeRule.onRoot().captureToImage().asAndroidBitmap()
+            val terminalView = composeRule.onNodeWithTag("terminal-view")
+            val initial = terminalView.captureToImage().asAndroidBitmap()
             Thread.sleep(120)
-            val before = composeRule.onRoot().captureToImage().asAndroidBitmap()
-            assertTrue(bitmapDifference(initial, before, top = 72, bottom = 240) < 200)
+            val before = terminalView.captureToImage().asAndroidBitmap()
+            assertTrue(bitmapDifference(initial, before) < 200)
             captureScreenshot("shot-local-scrollback-before.png")
 
-            composeRule.onRoot().performTouchInput {
+            terminalView.performTouchInput {
                 swipe(
                     Offset(center.x, center.y * 0.25f),
                     Offset(center.x, center.y * 1.75f),
@@ -2009,8 +2022,8 @@ class DenEmulatorAcceptanceTest {
                 )
             }
             composeRule.waitForIdle()
-            val after = composeRule.onRoot().captureToImage().asAndroidBitmap()
-            val difference = bitmapDifference(before, after, top = 72, bottom = 240)
+            val after = terminalView.captureToImage().asAndroidBitmap()
+            val difference = bitmapDifference(before, after)
             captureScreenshot("shot-local-scrollback-after.png")
             assertTrue("local scroll bitmap difference=$difference", difference > 500)
             captureScreenshot("shot-local-scrollback.png")
@@ -2022,7 +2035,7 @@ class DenEmulatorAcceptanceTest {
                 current.exec(ShellQuote.command(listOf("rm", "-f", releaseFile))).requireSuccess()
             }
 
-            composeRule.onRoot().performTouchInput {
+            composeRule.onNodeWithTag("terminal-view").performTouchInput {
                 swipe(
                     Offset(center.x, center.y * 1.75f),
                     Offset(center.x, center.y * 0.25f),
@@ -2078,7 +2091,9 @@ class DenEmulatorAcceptanceTest {
                 !it.busy && it.workspaces.any { row -> row.name == refreshWorkspace }
             }
             assertNull(refreshed.listError)
-            assertVisibleText(refreshWorkspace)
+            composeRule.onNodeWithTag("workspaces-list")
+                .performScrollToNode(hasText(refreshWorkspace))
+            composeRule.onNodeWithText(refreshWorkspace).assertIsDisplayed()
             assertEquals(
                 before.legs,
                 runBlocking { readWorkspace(current, workspace, tabs.size + 1) }.legs,
@@ -2148,6 +2163,124 @@ class DenEmulatorAcceptanceTest {
             composeRule.onNodeWithContentDescription("Tab overview").performClick()
             composeRule.onNodeWithText("Tabs").assertIsDisplayed()
             captureDeviceScreenshot("shot-tab-overview-device.png")
+            val preview = composeRule.onNodeWithTag("session-preview-$editorSession")
+                .performScrollTo()
+            preview.assertIsDisplayed()
+            val previewBounds = preview.fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Tab preview was behind the navigation bar: $previewBounds",
+                previewBounds.bottom <= composeRule.activity.window.decorView.height -
+                    currentNavigationBottom(),
+            )
+            captureDeviceScreenshot("shot-tab-overview-insets-device.png")
+        } finally {
+            cleanupAfterTest(fixture, workspace, tabs)
+        }
+    }
+
+    @Test
+    fun redesignNavigationAndLivePreviewRatio() {
+        val workspace = "android-emulator-redesign-${System.currentTimeMillis()}"
+        val tabs = listOf("editor")
+        val editorSession = "$workspace:editor"
+        var fixture: FixtureTransport? = null
+        try {
+            val current = runBlocking {
+                val created = newFixtureTransport(config)
+                fixture = created
+                createShellTabs(created, workspace, tabs)
+                created
+            }
+            runBlocking { readWorkspace(current, workspace, tabs.size + 1) }
+
+            driveConnect(config.hostKey)
+            awaitState { it.page == DenPage.WORKSPACES && !it.busy }
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("New workspace with fzf", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            captureDeviceScreenshot("shot-redesign-workspaces-device.png")
+            clearKeyFormState()
+            viewModel.takeover(workspace)
+            val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
+            val editorTitle = attached.tabs.single { it.session == editorSession }.title
+            clickTab(editorTitle)
+            awaitState { it.selectedTab == editorSession && !it.busy }
+            val emulator = viewModel.terminalFor(editorSession)
+                ?: throw AssertionError("no termlib emulator for $editorSession")
+            typeText(emulator, "printf 'REDESIGN_LIVE\\n' OK")
+            emulator.dispatchKey(0, KEY_ENTER)
+            awaitState(30_000) { it.outputText.contains("REDESIGN_LIVE") }
+            captureDeviceScreenshot("shot-redesign-attached-device.png")
+
+            viewModel.openHome()
+            awaitState { it.page == DenPage.HOME && !it.busy }
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithTag("session-preview-$editorSession")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            captureDeviceScreenshot("shot-redesign-home-device.png")
+            val bounds = composeRule.onNodeWithTag("session-preview-$editorSession")
+                .getUnclippedBoundsInRoot()
+            val width = bounds.right.value - bounds.left.value
+            val height = bounds.bottom.value - bounds.top.value
+            assertTrue(
+                "preview ratio was $width x $height",
+                width > 0f && abs((height / width) - (16f / 9f)) < 0.05f,
+            )
+
+            composeRule.onNodeWithTag("nav-settings").performClick()
+            awaitState { it.page == DenPage.SETTINGS && !it.busy }
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("App theme", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            captureDeviceScreenshot("shot-redesign-settings-device.png")
+            composeRule.onNodeWithTag("nav-home").performClick()
+            awaitState { it.page == DenPage.HOME && !it.busy }
+
+            viewModel.openInfo()
+            awaitState { it.page == DenPage.INFO }
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("License", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            captureDeviceScreenshot("shot-redesign-info-device.png")
+            val repository = composeRule.onNodeWithText("github.com/pandalec/den-android")
+                .performScrollTo()
+            repository.assertIsDisplayed()
+            val repositoryBounds = repository.fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Info action was behind the navigation bar: $repositoryBounds",
+                repositoryBounds.bottom <= composeRule.activity.window.decorView.height -
+                    currentNavigationBottom(),
+            )
+            captureDeviceScreenshot("shot-redesign-info-insets-device.png")
+            viewModel.closeInfo()
+            awaitState { it.page == DenPage.HOME }
+
+            viewModel.disconnect()
+            awaitState { it.page == DenPage.CONNECT && !it.busy }
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("Connect to a den host", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            captureDeviceScreenshot("shot-redesign-connect-device.png")
+            composeRule.onNodeWithTag("nav-home").performClick()
+            awaitState { it.page == DenPage.HOME && !it.busy }
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("Your terminal workspace", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            captureDeviceScreenshot("shot-redesign-welcome-device.png")
+            composeRule.onNodeWithTag("nav-connect").performClick()
+            awaitState { it.page == DenPage.CONNECT && !it.busy }
         } finally {
             cleanupAfterTest(fixture, workspace, tabs)
         }
@@ -2517,7 +2650,7 @@ class DenEmulatorAcceptanceTest {
 
     private fun focusTerminal() {
         composeRule.waitForIdle()
-        composeRule.onRoot().performTouchInput {
+        composeRule.onNodeWithTag("terminal-view").performTouchInput {
             click(Offset(center.x, center.y))
         }
         composeRule.waitForIdle()

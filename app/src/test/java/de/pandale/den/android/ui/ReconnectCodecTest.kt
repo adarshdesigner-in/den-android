@@ -1,7 +1,7 @@
 package de.pandale.den.android.ui
 
 import de.pandale.den.android.ssh.DenSshConfig
-import de.pandale.den.android.ssh.KeyguardKeyEntry
+import de.pandale.den.android.ssh.SshKeyEntry
 import de.pandale.den.android.ssh.OpenSshPublicKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,8 +57,8 @@ class ReconnectCodecTest {
     }
 
     @Test
-    fun keyguardRequestRoundTrips() {
-        val entry = KeyguardKeyEntry(
+    fun sshKeyRequestRoundTrips() {
+        val entry = SshKeyEntry(
             keyId = "6034023326628698905",
             description = "ssh-ed25519 via OpenKeychain",
             publicKeyType = "ssh-ed25519",
@@ -70,7 +70,7 @@ class ReconnectCodecTest {
             host = "10.20.30.0",
             username = "panda",
             hostKey = OpenSshPublicKey.parse(KEY_LINE),
-            keyguardEntry = entry,
+            sshKeyEntry = entry,
         )
         val request = ReconnectRequest("ws-one", "ws-one", config)
 
@@ -79,13 +79,50 @@ class ReconnectCodecTest {
         requireNotNull(decoded)
         assertNull(decoded.config.password)
         assertEquals("", decoded.config.privateKeyData)
-        val restored = requireNotNull(decoded.config.keyguardEntry)
+        val restored = requireNotNull(decoded.config.sshKeyEntry)
         assertEquals(entry.keyId, restored.keyId)
         assertEquals(entry.description, restored.description)
         assertEquals(entry.publicKeyType, restored.publicKeyType)
         assertTrue(entry.publicKeyBlob.contentEquals(restored.publicKeyBlob))
         assertEquals(entry.providerPackage, restored.providerPackage)
         assertEquals(entry.providerLabel, restored.providerLabel)
+    }
+
+    @Test
+    fun legacySshKeyRequestDecodes() {
+        val entry = SshKeyEntry(
+            keyId = "legacy-key",
+            description = "ssh-ed25519 via OpenKeychain",
+            publicKeyType = "ssh-ed25519",
+            publicKeyBlob = OpenSshPublicKey.parse(KEY_LINE).encoded,
+            providerPackage = "org.sufficientlysecure.keychain",
+            providerLabel = "OpenKeychain",
+        )
+        val request = ReconnectRequest(
+            "ws-one",
+            "ws-one",
+            DenSshConfig(
+                host = "10.20.30.0",
+                username = "panda",
+                hostKey = OpenSshPublicKey.parse(KEY_LINE),
+                sshKeyEntry = entry,
+            ),
+        )
+        val legacy = ReconnectCodec.encode(request)
+            .replace("\"sshKeyId\"", "\"keyguardKeyId\"")
+            .replace("\"sshKeyDescription\"", "\"keyguardDescription\"")
+            .replace("\"sshKeyPublicKey\"", "\"keyguardPublicKey\"")
+            .replace("\"sshKeyProviderPackage\"", "\"keyguardProviderPackage\"")
+            .replace("\"sshKeyProviderLabel\"", "\"keyguardProviderLabel\"")
+
+        val decoded = ReconnectCodec.decode(legacy)
+
+        val restored = requireNotNull(decoded?.config?.sshKeyEntry)
+        assertEquals(entry.keyId, restored.keyId)
+        assertEquals(entry.description, restored.description)
+        assertEquals(entry.providerPackage, restored.providerPackage)
+        assertEquals(entry.providerLabel, restored.providerLabel)
+        assertTrue(entry.publicKeyBlob.contentEquals(restored.publicKeyBlob))
     }
 
     @Test
