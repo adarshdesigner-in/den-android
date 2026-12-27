@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Den</string>
-    <string name="home_title">Den</string>
-    <string name="home_nav">Home</string>
     <string name="home_live_sessions">Live sessions</string>
     <string name="home_welcome_title">Your terminal workspace</string>
     <string name="home_welcome_body">Connect to a den host to see live session previews here.</string>
@@ -47,6 +45,7 @@
     <string name="ssh_provider_choose_title">Choose SSH key app</string>
     <string name="ssh_provider_choose_body">Several apps on this device can provide SSH keys. Pick the one holding your key:</string>
     <string name="info_title">Info</string>
+    <string name="info_app_icon">Den app icon</string>
     <string name="info_app_section">App</string>
     <string name="info_app_name">Name</string>
     <string name="info_version">Version</string>

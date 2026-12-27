@@ -14,6 +14,7 @@ WORKFLOW = "de.pandale.den.android.DenEmulatorAcceptanceTest"
 SUITES = [
     ("workflow-listing", f"{WORKFLOW}#listingTakeoverTabSwitchAndExplicitDetach", 1),
     ("workflow-redesign", f"{WORKFLOW}#redesignNavigationAndLivePreviewRatio", 1),
+    ("workflow-connect-root", f"{WORKFLOW}#disconnectedConnectBackFinishesActivity", 1),
     ("workflow-fzf-picker", f"{WORKFLOW}#fzfPickerOpensWorkspaceAndRoutesInput", 1),
     ("workflow-fzf-cancel", f"{WORKFLOW}#fzfPickerCancelReturnsToWorkspaceList", 1),
     ("workflow-two-tabs", f"{WORKFLOW}#rootAndTwoTabsFitWindowWithoutScrolling", 1),

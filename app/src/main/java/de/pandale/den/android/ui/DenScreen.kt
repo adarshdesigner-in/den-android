@@ -7,6 +7,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -45,10 +45,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -66,9 +65,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -109,6 +105,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,8 +121,6 @@ fun DenScreen(viewModel: DenViewModel, onConnect: () -> Unit = viewModel::connec
     var tabBarVisible by rememberSaveable { mutableStateOf(true) }
     val snackbarHostState = remember { SnackbarHostState() }
     val dismissLabel = stringResource(R.string.error_dismiss)
-    val showBottomBar = state.page == DenPage.HOME || state.page == DenPage.CONNECT ||
-        state.page == DenPage.WORKSPACES || state.page == DenPage.SETTINGS
     val connectError = state.connectError
     val listError = state.listError
     val settingsError = state.settingsError
@@ -152,27 +147,12 @@ fun DenScreen(viewModel: DenViewModel, onConnect: () -> Unit = viewModel::connec
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            if (showBottomBar) {
-                DenBottomBar(
-                    page = state.page,
-                    enabled = !state.busy,
-                    onHome = viewModel::openHome,
-                    onConnect = viewModel::openConnect,
-                    onSettings = viewModel::openSettings,
-                )
-            }
-        },
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = if (showBottomBar) {
-                    Modifier.padding(horizontal = 12.dp)
-                } else {
-                    Modifier
-                        .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-                        .padding(horizontal = 12.dp)
-                },
+                modifier = Modifier
+                    .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                    .padding(horizontal = 12.dp),
             ) { data ->
                 Snackbar(
                     snackbarData = data,
@@ -211,15 +191,16 @@ fun DenScreen(viewModel: DenViewModel, onConnect: () -> Unit = viewModel::connec
             ) { page ->
                 val pageModifier = when (page) {
                     DenPage.ATTACHED -> Modifier
-                    DenPage.INFO -> Modifier
+                    DenPage.CONNECT -> Modifier
+                        .padding(innerPadding)
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                    else -> Modifier
                         .padding(innerPadding)
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                    else -> Modifier.padding(innerPadding)
                 }
                 when (page) {
                     DenPage.HOME -> HomePage(state, viewModel, pageModifier)
                     DenPage.CONNECT -> ConnectPage(state, viewModel, pageModifier, onConnect)
-                    DenPage.WORKSPACES -> WorkspacesPage(state, viewModel, pageModifier)
                     DenPage.ATTACHED -> AttachedPage(
                         state = state,
                         viewModel = viewModel,
@@ -240,55 +221,6 @@ fun DenScreen(viewModel: DenViewModel, onConnect: () -> Unit = viewModel::connec
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun DenBottomBar(
-    page: DenPage,
-    enabled: Boolean,
-    onHome: () -> Unit,
-    onConnect: () -> Unit,
-    onSettings: () -> Unit,
-) {
-    NavigationBar(
-        modifier = Modifier
-            .imePadding()
-            .testTag("bottom-navigation"),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 0.dp,
-    ) {
-        val colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-        )
-        NavigationBarItem(
-            selected = page == DenPage.HOME,
-            onClick = onHome,
-            enabled = enabled,
-            icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-            label = { Text(stringResource(R.string.home_nav)) },
-            colors = colors,
-            modifier = Modifier.testTag("nav-home"),
-        )
-        NavigationBarItem(
-            selected = page == DenPage.CONNECT || page == DenPage.WORKSPACES,
-            onClick = onConnect,
-            enabled = enabled,
-            icon = { Icon(Icons.Filled.Link, contentDescription = null) },
-            label = { Text(stringResource(R.string.connect_button)) },
-            colors = colors,
-            modifier = Modifier.testTag("nav-connect"),
-        )
-        NavigationBarItem(
-            selected = page == DenPage.SETTINGS,
-            onClick = onSettings,
-            enabled = enabled,
-            icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-            label = { Text(stringResource(R.string.settings_title)) },
-            colors = colors,
-            modifier = Modifier.testTag("nav-settings"),
-        )
     }
 }
 
@@ -394,12 +326,8 @@ private fun ConnectPage(
     onConnect: () -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
-    BackHandler {
-        if (state.hostKeyPrompt != null) {
-            viewModel.cancelHostKeyAcknowledgment()
-        } else {
-            viewModel.openHome()
-        }
+    BackHandler(enabled = state.hostKeyPrompt != null) {
+        viewModel.cancelHostKeyAcknowledgment()
     }
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -644,7 +572,10 @@ private fun ConnectPage(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
             }
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.testTag("connect-actions"),
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -776,6 +707,13 @@ private fun InfoPage(viewModel: DenViewModel, modifier: Modifier) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             DenSectionCard {
+                Image(
+                    painter = painterResource(R.drawable.den_app_icon),
+                    contentDescription = stringResource(R.string.info_app_icon),
+                    modifier = Modifier
+                        .size(72.dp)
+                        .testTag("info-app-icon"),
+                )
                 Text(
                     text = info.appName,
                     style = MaterialTheme.typography.headlineMedium,
@@ -1083,157 +1021,6 @@ private fun KnownHostRow(
 }
 
 @Composable
-private fun WorkspacesPage(state: DenUiState, viewModel: DenViewModel, modifier: Modifier) {
-    val connectedHost = state.connectedHost
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
-    BackHandler { viewModel.openHome() }
-    Column(modifier = modifier.fillMaxSize()) {
-        DenTopBar(
-            title = stringResource(R.string.workspaces_title),
-            actions = {
-                IconButton(onClick = viewModel::openInfo, enabled = !state.busy) {
-                    Icon(
-                        imageVector = Icons.Filled.Info,
-                        contentDescription = stringResource(R.string.info_title),
-                    )
-                }
-                IconButton(onClick = viewModel::openSettings, enabled = !state.busy) {
-                    Icon(
-                        imageVector = Icons.Filled.Settings,
-                        contentDescription = stringResource(R.string.settings_title),
-                    )
-                }
-            },
-            scrollBehavior = scrollBehavior,
-        )
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
-                .padding(horizontal = 20.dp)
-                .testTag("workspaces-list"),
-            contentPadding = PaddingValues(vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (connectedHost != null) {
-                item {
-                    DenSectionCard {
-                        Text(
-                            text = stringResource(R.string.home_connected_to, connectedHost),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(
-                                onClick = viewModel::refresh,
-                                enabled = !state.busy,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(16.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.workspaces_refresh),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = viewModel::disconnect,
-                                enabled = !state.busy,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(16.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.workspaces_disconnect),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            item {
-                Button(
-                    onClick = viewModel::openWorkspacePicker,
-                    enabled = !state.busy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(stringResource(R.string.workspaces_new))
-                }
-            }
-            if (state.busy) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Text(
-                            text = stringResource(R.string.busy),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
-            if (state.workspaces.isEmpty() && !state.busy) {
-                item {
-                    DenSectionCard {
-                        Text(
-                            text = stringResource(R.string.workspaces_empty),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 24.dp),
-                        )
-                    }
-                }
-            }
-            items(state.workspaces, key = { it.name }) { row ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = row.name,
-                            style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.workspaces_tabs,
-                                row.tabTitles.joinToString(", "),
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Button(
-                            onClick = { viewModel.takeover(row.name) },
-                            enabled = !state.busy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("workspace-takeover-${row.name}"),
-                            shape = RoundedCornerShape(16.dp),
-                        ) {
-                            Text(stringResource(R.string.workspace_takeover))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun AttachedPage(
     state: DenUiState,
     viewModel: DenViewModel,
@@ -1257,14 +1044,33 @@ private fun AttachedPage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.home_title),
+                    text = state.workspace?.let(::workspaceDisplayName)
+                        ?: stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("attached-workspace-title"),
                 )
-                IconButton(onClick = viewModel::openHome, enabled = !state.busy) {
+                IconButton(
+                    onClick = viewModel::openHome,
+                    enabled = !state.busy,
+                    modifier = Modifier.testTag("attached-workspaces"),
+                ) {
                     Icon(
-                        imageVector = Icons.Filled.Home,
-                        contentDescription = stringResource(R.string.home_nav),
+                        imageVector = Icons.Filled.GridView,
+                        contentDescription = stringResource(R.string.workspaces_title),
+                    )
+                }
+                IconButton(
+                    onClick = viewModel::openSettings,
+                    enabled = !state.busy,
+                    modifier = Modifier.testTag("attached-settings"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = stringResource(R.string.settings_title),
                     )
                 }
                 TabBarToggle(

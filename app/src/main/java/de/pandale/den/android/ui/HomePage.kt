@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
@@ -38,6 +40,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -72,7 +75,12 @@ internal fun HomePage(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     Column(modifier = modifier.fillMaxSize()) {
         LargeTopAppBar(
-            title = { Text(stringResource(R.string.home_title)) },
+            title = {
+                Text(
+                    stringResource(R.string.workspaces_title),
+                    modifier = Modifier.testTag("workspaces-title"),
+                )
+            },
             actions = {
                 IconButton(onClick = viewModel::openInfo, enabled = !state.busy) {
                     Icon(
@@ -96,7 +104,7 @@ internal fun HomePage(
                     .weight(1f)
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
             )
-            state.workspaces.isNotEmpty() -> HomeWorkspaceList(
+            state.connectedHost != null -> HomeWorkspaceList(
                 state = state,
                 viewModel = viewModel,
                 modifier = Modifier
@@ -140,6 +148,18 @@ internal fun SessionPreviewGrid(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Button(
+                        onClick = viewModel::openWorkspacePicker,
+                        enabled = !state.busy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null)
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(stringResource(R.string.workspaces_new))
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -316,7 +336,8 @@ private fun HomeWorkspaceList(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 20.dp)
+            .testTag("workspaces-list"),
         contentPadding = PaddingValues(vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -372,6 +393,50 @@ private fun HomeWorkspaceList(
                 }
             }
         }
+        item {
+            Button(
+                onClick = viewModel::openWorkspacePicker,
+                enabled = !state.busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("workspace-new"),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(stringResource(R.string.workspaces_new))
+            }
+        }
+        if (state.busy) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        text = stringResource(R.string.busy),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+        if (state.workspaces.isEmpty() && !state.busy) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                ) {
+                    Text(
+                        text = stringResource(R.string.workspaces_empty),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(20.dp),
+                    )
+                }
+            }
+        }
         items(state.workspaces, key = { it.name }) { workspace ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -407,7 +472,9 @@ private fun HomeWorkspaceList(
                             }
                         },
                         enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("workspace-takeover-${workspace.name}"),
                         shape = RoundedCornerShape(16.dp),
                     ) {
                         Text(stringResource(R.string.workspace_takeover))

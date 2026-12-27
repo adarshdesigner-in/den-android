@@ -195,9 +195,11 @@ class DenPasswordFormAcceptanceTest {
             val decor = composeRule.activity.window.decorView
             val insets = ViewCompat.getRootWindowInsets(decor)
             val imeBottom = insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
-            val bottomBarBottom = composeRule.onNodeWithTag("bottom-navigation")
+            val navigationBottom = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+            val actionsBottom = composeRule.onNodeWithTag("connect-actions")
                 .fetchSemanticsNode().boundsInRoot.bottom
-            imeBottom > 0 && abs(bottomBarBottom - (decor.height - imeBottom)) <= 2
+            val visibleBottom = decor.height - maxOf(imeBottom, navigationBottom)
+            imeBottom > 0 && abs(actionsBottom - visibleBottom) <= 2
         }
         Thread.sleep(300)
         composeRule.waitForIdle()

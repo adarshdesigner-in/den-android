@@ -127,7 +127,7 @@ class DenViewModelKnownHostTest {
         try {
             fillForm(target)
             target.connect()
-            awaitUntil { target.state.value.page == DenPage.WORKSPACES && !target.state.value.busy }
+            awaitUntil { target.state.value.page == DenPage.HOME && !target.state.value.busy }
 
             val remembered = target.state.value.knownHosts
             assertEquals(1, remembered.size)
