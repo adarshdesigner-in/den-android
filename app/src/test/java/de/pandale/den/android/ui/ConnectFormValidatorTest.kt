@@ -94,10 +94,17 @@ class ConnectFormValidatorTest {
     }
 
     @Test
-    fun hostnameHostIsInvalid() {
-        val errors = errorsOf(ConnectFormValidator.validate(validInput(host = "localhost")))
+    fun hostnameHostIsValid() {
+        val config = configOf(ConnectFormValidator.validate(validInput(host = "localhost")))
 
-        assertEquals(ConnectFieldError.INVALID_HOST, errors[ConnectField.HOST])
+        assertEquals("localhost", config.host)
+    }
+
+    @Test
+    fun fqdnHostIsValid() {
+        val config = configOf(ConnectFormValidator.validate(validInput(host = "den.example.com")))
+
+        assertEquals("den.example.com", config.host)
     }
 
     @Test

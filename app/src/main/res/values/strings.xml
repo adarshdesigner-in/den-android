@@ -29,7 +29,7 @@
     <string name="theme_dark">Dark</string>
     <string name="theme_system">System</string>
     <string name="connect_handoff_notice">Identity is checked before attach. A session that disappears during the zmx handoff can still be replaced; this is not full identity protection.</string>
-    <string name="connect_host">Host (private LAN IPv4)</string>
+    <string name="connect_host">Host (IPv4 or DNS name)</string>
     <string name="connect_port">Port</string>
     <string name="connect_username">Username</string>
     <string name="connect_server_section">Server</string>
@@ -75,7 +75,7 @@
     <string name="host_key_acknowledge">Acknowledge and connect</string>
     <string name="host_key_cancel">Cancel</string>
     <string name="error_required">Required</string>
-    <string name="error_invalid_host">Host must be a private IPv4 LAN address</string>
+    <string name="error_invalid_host">Host must be a private IPv4 LAN address or a valid DNS hostname</string>
     <string name="error_invalid_port">Port must be a number from 1 to 65535</string>
     <string name="error_invalid_host_key">Host key must be one valid OpenSSH public key line</string>
     <string name="workspaces_title">Workspaces</string>
