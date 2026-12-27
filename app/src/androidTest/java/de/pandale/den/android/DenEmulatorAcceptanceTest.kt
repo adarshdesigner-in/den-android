@@ -2136,8 +2136,11 @@ class DenEmulatorAcceptanceTest {
             viewModel.takeover(workspace)
             awaitState { it.page == DenPage.ATTACHED && !it.busy }
 
+            focusTerminal()
+            awaitImeVisible()
             composeRule.onNodeWithContentDescription("Home").performClick()
             awaitState { it.page == DenPage.HOME && !it.busy }
+            awaitImeHidden()
             composeRule.onNodeWithTag("nav-home").assertIsSelected()
             composeRule.onNodeWithTag("nav-connect").performClick()
             val listed = awaitState { it.page == DenPage.WORKSPACES && !it.busy }
@@ -2205,6 +2208,7 @@ class DenEmulatorAcceptanceTest {
             viewModel.takeover(workspace)
             val attached = awaitState { it.page == DenPage.ATTACHED && !it.busy }
             assertEquals(tabs.size + 1, attached.tabs.size)
+            assertAttachedHeaderMatchesStatusBar()
             val tabNodes = composeRule.onAllNodesWithTag("attached-tab")
             assertEquals(tabs.size + 1, tabNodes.fetchSemanticsNodes().size)
             val tabWidths = attached.tabs.indices.map { index ->
@@ -2499,6 +2503,21 @@ class DenEmulatorAcceptanceTest {
             .performScrollTo()
             .performClick()
         composeRule.waitForIdle()
+    }
+
+    private fun assertAttachedHeaderMatchesStatusBar() {
+        composeRule.waitForIdle()
+        val insets = ViewCompat.getRootWindowInsets(composeRule.activity.window.decorView)
+        val statusBarTop = insets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
+        assertTrue("status bar inset=$statusBarTop", statusBarTop > 0)
+        val density = composeRule.activity.resources.displayMetrics.density
+        val toolbarTop = composeRule.onNodeWithTag("attached-toolbar")
+            .getUnclippedBoundsInRoot().top.value * density
+        val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        val statusColor = image.getPixel(2, statusBarTop / 2)
+        val headerColor = image.getPixel(2, (toolbarTop + 6 * density).toInt())
+        saveScreenshot(image, "shot-attached-status-bar.png")
+        assertEquals("status bar and header colors differ", statusColor, headerColor)
     }
 
     private fun currentImeBottom(): Int {
