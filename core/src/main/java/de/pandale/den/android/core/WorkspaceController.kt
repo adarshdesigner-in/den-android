@@ -208,7 +208,13 @@ class WorkspaceController(
                 }
             }
             currentPlan = fresh
-            currentSelection = fresh.selected(previousSelection)
+            currentSelection = if (previousSelection != null &&
+                fresh.legs.any { it.name == previousSelection }
+            ) {
+                fresh.selected(previousSelection)
+            } else {
+                fresh.selected()
+            }
             stateLocked()
         } catch (error: Throwable) {
             withContext(NonCancellable) { compensate(workspace, route, error) }

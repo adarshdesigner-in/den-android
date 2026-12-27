@@ -140,6 +140,41 @@ internal fun SessionPreviewGrid(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = viewModel::reconnect,
+                            enabled = !state.busy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("session-reconnect"),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.session_reconnect),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = viewModel::disconnect,
+                            enabled = !state.busy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("session-disconnect"),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.workspaces_disconnect),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
                 if (state.workspaces.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -178,7 +213,7 @@ private fun SessionPreviewCard(
     viewModel: DenViewModel,
 ) {
     val terminalTheme = state.resolvedTerminalTheme
-    val openDescription = stringResource(R.string.tab_overview_open, tab.title)
+    val openDescription = stringResource(R.string.session_preview_open, tab.title)
     Card(
         onClick = { viewModel.selectTab(tab.session) },
         enabled = enabled,
@@ -263,7 +298,7 @@ private fun SessionPreviewCard(
                 if (selected) {
                     Icon(
                         imageVector = Icons.Filled.Check,
-                        contentDescription = stringResource(R.string.tab_overview_selected),
+                        contentDescription = stringResource(R.string.session_preview_selected),
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 }

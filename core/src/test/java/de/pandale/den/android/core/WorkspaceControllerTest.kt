@@ -457,6 +457,28 @@ class WorkspaceControllerTest {
     }
 
     @Test
+    fun reconnectAllowsRemovedSelectedTabAndChoosesRemainingTab() = runBlocking {
+        val old = FakeTransport()
+        val controller = WorkspaceController(old)
+        controller.takeover(WORKSPACE, ROUTE)
+        controller.select(EDITOR.name)
+        val fresh = FakeTransport(
+            rowsText = ROWS.lines()
+                .filterNot { it.contains("\"name\":\"${EDITOR.name}\"") }
+                .joinToString("\n"),
+            zmxText = ZMX.replace("${EDITOR.name}\n", ""),
+        )
+
+        val state = controller.reconnect(WORKSPACE, ROUTE_TWO, fresh)
+
+        assertEquals(ROUTE_TWO, state.route)
+        assertEquals(ALPHA.name, state.selected.identity.name)
+        assertEquals(listOf(ROOT, ALPHA), state.plan.legs)
+        assertEquals(listOf(ROOT, ALPHA), fresh.attachIdentities)
+        assertEquals(1, old.closeCount)
+    }
+
+    @Test
     fun reconnectBoundsLegacyCleanupAndClosesOldTransport() = runBlocking {
         val old = FakeTransport()
         val controller = WorkspaceController(old)
