@@ -24,6 +24,26 @@ class DenSshConfigTest {
     }
 
     @Test
+    fun acceptsDnsHostnamesAndFqdns() {
+        val hosts = listOf(
+            "localhost",
+            "den-c",
+            "my-server",
+            "host.example.com",
+            "den.host.local",
+            "my-server.example.org",
+            "a.b.c.d.e.f.g",
+            "x",
+            "host-1",
+            "host1.example.com",
+        )
+
+        for (host in hosts) {
+            config(host)
+        }
+    }
+
+    @Test
     fun rejectsNonLanAndAmbiguousEndpoints() {
         val hosts = listOf(
             "8.8.8.8",
@@ -32,8 +52,6 @@ class DenSshConfigTest {
             "192.167.1.1",
             "192.169.1.1",
             "127.0.0.1",
-            "localhost",
-            "den-c",
             "::1",
             "fd00::1",
             "010.10.10.12",
@@ -41,6 +59,14 @@ class DenSshConfigTest {
             "10.10.10.256",
             "10.10.10.-1",
             "10.10.10.1\n",
+            "-host",
+            "host-",
+            "host..com",
+            ".host.com",
+            "host.com.",
+            "host_name",
+            "host.123",
+            "host.0.1",
         )
 
         for (host in hosts) {

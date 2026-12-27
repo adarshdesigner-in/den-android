@@ -14,7 +14,7 @@ class DenSshConfig(
 ) {
     init {
         require(host.isNotBlank()) { "SSH host is blank" }
-        require(isPrivateLanIpv4(host)) { "SSH host must be a private IPv4 LAN address" }
+        require(isValidSshHost(host)) { "SSH host must be a private IPv4 LAN address or a valid DNS hostname" }
         require(username.isNotBlank()) { "SSH username is blank" }
         require(password == null || password.isNotEmpty()) { "SSH password is empty" }
         val authCount = listOf(
@@ -48,6 +48,13 @@ class DenSshConfig(
     )
 }
 
+private fun isValidSshHost(host: String): Boolean {
+    if (host.all { it.isDigit() || it == '.' }) {
+        return isPrivateLanIpv4(host)
+    }
+    return isValidHostname(host)
+}
+
 private fun isPrivateLanIpv4(host: String): Boolean {
     val parts = host.split('.')
     if (parts.size != 4) return false
@@ -62,4 +69,16 @@ private fun isPrivateLanIpv4(host: String): Boolean {
         (octets[0] == 172 && octets[1] in 16..31) ||
         (octets[0] == 192 && octets[1] == 168) ||
         (octets[0] == 169 && octets[1] == 254)
+}
+
+private fun isValidHostname(host: String): Boolean {
+    if (host.isEmpty() || host.length > 253) return false
+    val labels = host.split('.')
+    for (label in labels) {
+        if (label.isEmpty() || label.length > 63) return false
+        if (label[0] == '-' || label[label.length - 1] == '-') return false
+        if (label.any { !it.isLetterOrDigit() && it != '-' }) return false
+    }
+    if (labels.last().all { it.isDigit() }) return false
+    return true
 }
